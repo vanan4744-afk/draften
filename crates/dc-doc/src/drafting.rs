@@ -1,0 +1,66 @@
+//! Standard drafting sheet sizes (ISO 216 A4–A0) and projection conventions.
+
+use serde::{Deserialize, Serialize};
+
+/// ISO 216 sheet formats supported from Stage 1 (`mm`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum PaperSize {
+    A4,
+    #[default]
+    A3,
+    A2,
+    A1,
+    A0,
+}
+
+/// Sheet orientation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaperOrientation {
+    Portrait,
+    #[default]
+    Landscape,
+}
+
+impl PaperSize {
+    /// Returns `(short_side_mm, long_side_mm)` per ISO 216.
+    pub const fn dimensions_mm(self) -> (f64, f64) {
+        match self {
+            Self::A4 => (210.0, 297.0),
+            Self::A3 => (297.0, 420.0),
+            Self::A2 => (420.0, 594.0),
+            Self::A1 => (594.0, 841.0),
+            Self::A0 => (841.0, 1189.0),
+        }
+    }
+
+    /// Returns `(width_mm, height_mm)` for the specified orientation.
+    pub const fn oriented_mm(self, orientation: PaperOrientation) -> (f64, f64) {
+        let (short, long) = self.dimensions_mm();
+        match orientation {
+            PaperOrientation::Portrait => (short, long),
+            PaperOrientation::Landscape => (long, short),
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::A4 => "A4",
+            Self::A3 => "A3",
+            Self::A2 => "A2",
+            Self::A1 => "A1",
+            Self::A0 => "A0",
+        }
+    }
+}
+
+/// Technical drawing orthographic projection standard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectionAngle {
+    /// First-angle projection (ISO / SNI — default in Indonesia & Europe).
+    #[default]
+    FirstAngleIsoSni,
+    /// Third-angle projection (ANSI / ASME).
+    ThirdAngleAnsi,
+}

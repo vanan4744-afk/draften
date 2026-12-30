@@ -1,0 +1,13 @@
+[package]
+name = "dc-math"
+description = "Core f64 math, floating origin, single internal unit (mm), and centralized tolerances for Draften"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

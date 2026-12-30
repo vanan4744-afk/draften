@@ -1,0 +1,302 @@
+# PLAN.md — Arsitektur & Rencana Pengembangan Draften
+
+> Status: **Tahap 1A selesai & teruji lokal (Linux) — Menunggu persetujuan pengguna untuk masuk Tahap 1B.**  
+> Tanggal penyusunan: 2026-12-30  
+> Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
+
+---
+
+## 1. Nama Aplikasi, Peringatan Merek Dagang, & Usulan Alternatif
+
+Nama kerja aplikasi resmi diganti dari `DraftCore` menjadi **`Draften`** (2026-12-30) agar tidak bentrok dengan layanan komersial `https://draftcore.ai/`.
+
+> **Peringatan merek dagang (tetap berlaku):** Meskipun pencarian web awal (`"Draften" CAD trademark software`) tidak menemukan benturan langsung, tetap wajib mengecek merek dagang resmi (DJKI Indonesia, USPTO, EUIPO) sebelum rilis publik. Nama ekstensi file native tetap `.dcore` (terverifikasi di `AGENTS.md`).
+
+Alternatif cadangan sebelumnya yang terdokumentasi: **GarisInti**, **SkemaLab**, **Konstrak**, **VectorGrid**, **FormaCore**.
+
+---
+
+## 2. Analisis Tampilan Default (Berdasarkan Gambar Referensi Pengguna)
+
+Dari gambar UI default yang dilampirkan (`photo-20261230-213307-q7ac41.jpg`), berikut konsep umum tata letak & suasana warna yang diadaptasi secara **clean-room** (tanpa menyalin ikon, nama, font berlisensi, atau desain khas produk pihak lain):
+
+| Elemen | Karakter Visual & Tata Letak Default | Nilai Warna Awal (Dapat Diubah Terpisah) |
+|---|---|---|
+| **Top Bar / Header** | Bilah atas tipis gelap dengan tombol Undo/Redo, kotak `"Search command"`, dropdown `"Workspace: 3D Modeling"`, dan kontrol jendela (`−`, `□`, `×`). | `#3A3A3C` (teks/ikon `#E5E5EA`, input `#4A4A4E`, dropdown `#FFFFFF`/`#1C1C1E`) |
+| **Ribbon Strip** | Bilah horizontal terang bersih di bawah header untuk tab & panel tool (saat kosong tetap minimalis/tenang). | `#F3F3F3` (garis pembatas `#D1D1D6`) |
+| **Bingkai Dock Samping** | Margin/panel kiri-kanan abu-abu netral terang yang dapat dibuka/tutup (properti, pohon fitur, layer). | Frame `#D6D6D8`, permukaan panel `#F0F0F2` |
+| **Area Grafik (Viewport)** | Kanvas tengah terang **putih gading / krem lembut** bergaya kertas gambar teknik, grid isometrik tipis (garis mayor & minor). | Kanvas `#FFFDF2`, grid minor `#E7E3CE`, grid mayor `#CFC9B0` |
+| **ViewCube (kanan atas)** | Kubus navigasi sudut pandang isometrik abu-abu kebiruan (`TOP`, `FRONT`, `RIGHT`) dengan bayangan tipis. | `#DCE2E8` / `#C4CDD6` (buatan sendiri via renderer) |
+| **Triad Sumbu (kiri bawah)** | Indikator UCS/koordinat `X`, `Y`, `Z` di sudut kiri bawah viewport. | `Z` biru-teal `#3D6E82`, `Y` merah-kecokelatan `#8B5A5A`, `X` abu-slate `#546A7B` |
+| **Command Line (bawah)** | Strip riwayat ringkas + baris input perintah putih bersih tepat di bawah area grafik. | Header `#E8E8EA`, input `#FFFFFF`, teks `#1C1C1E` |
+| **Highlight & Aksen** | Dipisah dari warna panel/grid agar mudah diatur pengguna. | `#2B6CB0` (terang), `#4DA3FF` (gelap) |
+
+Catatan tema & aksesibilitas:
+- Warna **Ribbon, Area Grafik, Grid, Panel, Teks, dan Highlight** disimpan sebagai token terpisah (CSS variables + struct konfigurasi GPU/wgpu).
+- Tema bawaan: **Terang (Default — mengikuti suasana gambar)**, **Gelap**, dan **Kustom** (simpan/muat JSON lokal).
+- Dua mode antarmuka yang berbagi file proyek yang sama: **Sederhana** (2D ringan, panel minimal) dan **Lengkap** (3D, assembly, CAM, CAE, seluruh ribbon).
+- Bahasa UI: **Bahasa Indonesia** (default) dan **English** (berbasis file i18n JSON).
+- Dukungan sentuh & stylus (Android): target sentuh memadai, gestur pan/pinch/rotate, penolakan telapak tangan bila didukung WebView/OS.
+
+### Strategi Ikon Berwarna (Bagian 8C)
+- Seluruh ikon SVG dibuat **orisinal** (garis geometris sederhana, grid 24×24).
+- Hanya **2–4 tool paling sering dipakai per panel** yang diberi warna; sisanya netral monokrom (`currentColor`).
+- Maksimal **5 warna semantik** di seluruh aplikasi:
+  1. **Biru (`#2563EB`)** — Pembuatan geometri (Line, Circle, Sketch, Extrude).
+  2. **Hijau (`#16A34A`)** — Constraint, snap, presisi, & verifikasi.
+  3. **Oranye (`#D97706`)** — Modifikasi & transformasi (Move, Trim, Fillet, Mirror).
+  4. **Ungu (`#7C3AED`)** — Anotasi, dimensi, & gambar teknik (bukan aksen background gelap).
+  5. **Merah (`#DC2626`)** — Hapus, error, clash, & peringatan kritis.
+- Pengguna dapat menambah, mengganti, atau mematikan warna ikon kapan saja lewat Pengaturan.
+
+---
+
+## 3. Arsitektur Sistem
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│                        UI Shell (Tauri v2 + TS)                        │
+│  Ribbon | Search Cmd | ViewCube | Panel Properti/Tree | Cmd Line | AI  │
+│  Mode: Sederhana / Lengkap | i18n: ID / EN | Touch & Stylus (Android)  │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │ IPC / Typed Messages (CommandEnvelope)
+┌───────────────────────────────────▼────────────────────────────────────┐
+│                    Rust Core Engine (draftcore-core)                   │
+│  • Unified Command Bus (satu-satunya jalur mutasi dokumen)             │
+│  • Undo/Redo Transaction Log & Macro Recorder                          │
+│  • Preview / Accept / Cancel Sandbox State                             │
+│  • Document Model (f64, satuan internal mm, Floating Origin)           │
+│  • Versioned Native File Format (.dcore) + Atomic Save + AutoSave      │
+│  • Strict File Validator & Limits (anti-bomb / corrupt-safe)           │
+│  • Plugin/Bridge Orchestrator (proses eksternal + sandbox izin)        │
+│  • AI Adapter Interface (opsional; OS Keychain; zero hardcode model)   │
+└───────┬───────────────────────────┬───────────────────────────┬────────┘
+        │                           │                           │
+┌───────▼──────────┐    ┌───────────▼───────────┐    ┌──────────▼────────┐
+│  Renderer Engine │    │  Geometry Kernel FFI  │    │  External Bridges │
+│  wgpu (Vulkan /  │    │  C++ / Open CASCADE   │    │  (Proses terpisah │
+│  Metal / DX12)   │    │  (LGPL-2.1, tahap 3+) │    │  opsional, bebas  │
+│  f64 -> RTE f32  │    │  via C ABI wrapper    │    │  link GPL ke inti)│
+│  BVH / Instancing│    │  + Solver Constraint  │    │  LibreDWG,        │
+│  60 fps target   │    │  + Python Sandbox     │    │  CalculiX,        │
+└──────────────────┘    └───────────────────────┘    │  OpenFOAM,        │
+                                                     │  PrusaSlicer,     │
+                                                     │  Blender          │
+                                                     └───────────────────┘
+```
+
+### Struktur Repositori (Monorepo)
+
+```text
+-DraftCore/
+├── PLAN.md
+├── FEATURE_MATRIX.md
+├── AGENTS.md
+├── LICENSES.md
+├── .github/workflows/
+│   ├── ci.yml                # Build, unit/integration test, clippy, fmt (tahap 1A)
+│   └── release.yml           # Build & draft release multi-platform (tahap 1C)
+├── crates/
+│   ├── dc-math/              # f64 primitif, FloatingOrigin, toleransi terpusat, konversi unit (mm internal)
+│   ├── dc-doc/               # Entitas 2D/3D, layer, blok, metadata (Jejak Alasan), skema versi & migrasi
+│   ├── dc-cmd/               # Unified Command Bus, Undo/Redo, transaksi, preview, macro log
+│   ├── dc-io/                # Format .dcore, atomic save, backup/autosave, parser aman (DXF/SVG/STL/dll.)
+│   ├── dc-render/            # Pipeline wgpu (RTE f32, instancing, picking, ViewCube, UCS triad)
+│   ├── dc-kernel-ffi/        # C ABI stub (tahap 1) -> Open CASCADE bridge (tahap 3+)
+│   ├── dc-bridge/            # Runner proses eksternal aman + timeout + sandbox plugin
+│   ├── dc-ai/                # Adapter AI multi-penyedia + penyimpanan OS keychain + privacy consent
+│   └── dc-bench/             # Skrip & data benchmark otomatis (cold start, 50k garis, 1k/5k part, RAM)
+├── native/
+│   └── occt-bridge/          # C++20 wrapper untuk Open CASCADE (mulai tahap 3)
+├── apps/
+│   └── desktop/              # TypeScript + Vite + Tauri v2 (Windows, macOS, Linux, Android)
+│       ├── src/              # Komponen UI clean-room, ribbon, command line, theme tokens, i18n
+│       └── src-tauri/        # Integrasi Rust core, OS keychain, updater bertanda tangan, file dialog
+├── scripts/
+│   └── fuzz/                 # Korpus file rusak & harness fuzzing parser
+└── tests/
+    └── fixtures/             # Contoh file .dcore v1, v2, ... untuk uji migrasi mundur permanen
+```
+
+---
+
+## 4. Keputusan Teknologi & Hasil Cek Lingkungan Saat Ini
+
+Hasil inspeksi environment devbox (Linux Ubuntu 24.04) pada 2026-12-30:
+- `node v22.23.5` / `npm 12.2.2` — **tersedia**
+- `rustc 1.100.0` / `cargo 1.100.0` — **tersedia**
+- `g++ 13.3.0` / `cmake 3.28.3` — **tersedia**
+- `python3 3.12.16` — **tersedia**
+- `gh 2.103.3` — **tersedia**
+- Open CASCADE (`occt`) — **belum terpasang** (baru diperlukan di tahap 3; tahap 1–2 fokus fondasi & 2D).
+
+| Lapisan | Teknologi | Alasan Utama |
+|---|---|---|
+| Inti dokumen, presisi, command bus, IO | **Rust** | Aman memori, cepat, deterministik `f64`, cross-platform (Windows/macOS/Linux/Android). |
+| Kernel geometri 3D (tahap 3+) | **C++20 + Open CASCADE (OCCT)** | Kernel B-Rep open-source paling matang; lisensi LGPL-2.1 dengan exception (harus di-link dinamis / dipatuhi ketentuan LGPL). |
+| Render GPU | **wgpu** (Vulkan, Metal, DX12) | Lintas platform native, mendukung instancing & compute shader untuk 50k garis dan ribuan part. |
+| UI & Shell desktop/mobile | **TypeScript + Vite + Vanilla CSS + Tauri v2** | Ringan dibanding Electron, mendukung Android APK, hemat RAM (target kosong < 500 MB), kontrol penuh atas token warna & UI clean-room. |
+| Skrip, macro, plugin | **Python** (tahap 3+, diisolasi/sandbox) atau **Lua/Rhai** untuk skrip ringan aman di inti | Python diminta pengguna untuk ekosistem plugin/otomasi; dijalankan dengan izin eksplisit & batas waktu/memori. |
+| Bridge berat (opsional) | Proses eksternal CLI | Isolasi lisensi GPL/AGPL & stabilitas memori (lihat Bagian 7F). |
+
+---
+
+## 5. Kontrak Fondasi Wajib (Sejak Tahap 1A)
+
+### 5.1 Presisi, Satuan, dan Koordinat (7A)
+- **Semua data geometri & kalkulasi inti memakai `f64`.**
+- **`f32` hanya digunakan di buffer GPU**, dihitung sebagai `pos_f32 = (pos_f64 - origin_offset_f64) as f32` (**Relative-to-Eye / Floating Origin**).
+- Uji wajib dengan koordinat UTM skala jutaan meter (mis. `E = 785_432.125 m`, `N = 9_215_678.500 m`) tanpa jitter saat zoom dekat.
+- **Satu satuan internal: milimeter (`mm`).** Konversi tampilan (`mm`, `cm`, `m`, `in`, `ft`) hanya di lapisan format/input UI, tidak pernah memodifikasi geometri.
+- **Toleransi geometri tunggal** di `crates/dc-math/src/tolerance.rs`:
+  - `LINEAR_EPS_MM = 1e-6`
+  - `ANGULAR_EPS_RAD = 1e-9`
+  - `MERGE_TOL_MM = 1e-4`
+  - `SKETCH_SOLVER_TOL = 1e-8`
+- Kertas standar **A4–A0** dan proyeksi **sudut pertama (ISO/SNI)** & **sudut ketiga (ANSI)** disimpan sebagai enum & konstanta layout di `dc-doc`.
+
+### 5.2 Unified Command Bus (7B)
+- Setiap perubahan state dokumen (dari ribbon, command line, shortcut, macro, skrip Python, plugin, maupun AI) **wajib** melalui `CommandBus::execute(CommandEnvelope)`.
+- `CommandEnvelope` berisi: `id`, `source` (`Ui | Cli | Script | Plugin | Ai | Macro | Remote`), `timestamp`, `name`, `args`, `transaction_group`, dan flag `preview`.
+- Mendukung:
+  - **Undo/Redo** tanpa batas buatan (dibatasi ruang disk/memori yang bisa dikonfigurasi).
+  - **Preview Transaction**: menerapkan perubahan pada snapshot/branch sementara; pengguna bisa memilih **Accept** atau **Cancel/Rollback**. Wajib untuk semua aksi AI.
+  - **Macro Recording**: serialisasi urutan perintah deterministik.
+  - **Fondasi Kolaborasi**: log perintah bernomor urut siap disinkronkan di tahap 10.
+
+### 5.3 Format File Native `.dcore` (7C)
+- Wadah deterministik: folder ZIP/SQLite ringan atau berkas JSON terstruktur/bincode+checksum (diputuskan: **SQLite atau ZIP-bundle berisi `manifest.json` + `schema_version` + `document.json` / blob biner + `sha256`**, agar mudah diinspeksi, dimigrasi, dan menyimpan aset/point cloud tanpa memuat semua ke RAM).
+  - Untuk tahap 1A awal: format ZIP-bundle `.dcore` (`manifest.json` dengan `schema_version: 1`, `app_version`, `min_reader_version`, `units: "mm"`, `origin_offset`, `created_at`, plus `scene.json` dan `checksums.json`).
+- **Migrasi otomatis**: rantai fungsi `migrate_vN_to_vN1`. Contoh file setiap versi disimpan permanen di `tests/fixtures/`.
+- **Perlindungan versi lebih baru**: jika `file.schema_version > SUPPORTED_SCHEMA_VERSION`, buka read-only / tampilkan error jelas dan **tolak menimpa file diam-diam**.
+- **Atomic Save**: tulis ke file sementara di direktori yang sama (`.<nama>.<pid>.tmp`), lakukan `fsync`, verifikasi checksum, lalu `rename` atomik ke file target. Simpan backup (`.bak`) dan autosave berkala untuk pemulihan crash.
+
+### 5.4 Keamanan File (7E)
+- Semua input eksternal dianggap **tidak tepercaya**.
+- Batas keras (dapat dikonfigurasi): ukuran maksimum file, kedalaman rekursi/nesting, jumlah entitas, alokasi memori, dan timeout parsing.
+- SVG: larangan mutlak `<script>`, event handler `on*`, dan resource eksternal (`http://`, `file://`, data URI tidak aman).
+- Parser yang gagal mengembalikan `Result<_, ParseError>` yang ramah pengguna — **dilarang `unwrap()` / panic** pada data luar.
+- Harness fuzzing & korpus file rusak dijalankan di CI (mulai tahap 1C dan diperluas di setiap parser baru).
+
+### 5.5 Benchmark & Target Uji Beban (7D)
+Perangkat acuan: CPU 4 core, RAM 16 GB, GPU terintegrasi, 1080p.
+- Cold start ≤ **3 detik**
+- 2D: **50.000 garis**, pan/zoom **60 fps** (p95 frame time ≤ 16,7 ms)
+- 3D: **1.000 part** orbit **60 fps**; **5.000 part** ≥ **30 fps**
+- RAM: proyek kosong ≤ **500 MB**; 5.000 part ≤ **4 GB**; nol kebocoran setelah buka-tutup 20×
+- Android: diukur di perangkat nyata (akan diberi target terpisah setelah pengukuran pertama; dilaporkan jujur jika perangkat belum tersedia).
+
+---
+
+## 6. Strategi Plugin / Bridge Eksternal & AI Opsional (7F, 4, 8F)
+
+- **Plugin/Bridge opsional** dijalankan sebagai **proses terpisah** via CLI/file sementara (tanpa menautkan kode GPL/AGPL ke inti Rust/C++):
+  - **DWG**: `LibreDWG` (GPL-3.0) atau `ODA File Converter` (freeware tertutup, syarat distribusi ketat — butuh persetujuan pengguna).
+  - **FEA**: `CalculiX` (GPL-2.0).
+  - **CFD**: `OpenFOAM` (GPL-3.0).
+  - **Slicing 3D**: `PrusaSlicer` / `CuraEngine` (AGPL-3.0).
+  - **Render Sinematik**: `Blender` (GPL-2.0+).
+  - Di **Android** (dibatasi eksekusi biner eksternal), fitur ditandai tidak tersedia secara jelas atau ditawarkan via server lokal milik pengguna.
+  - Inti Draften tetap berjalan penuh tanpa bridge apa pun.
+- **AI (100% opsional, satu tab `AI` di ribbon):**
+  - Antarmuka adapter tunggal `AiProviderAdapter`: DeepSeek, Google Gemini, Anthropic Claude, OpenAI GPT, dan model lokal (mis. Ollama/llama.cpp HTTP endpoint lokal).
+  - **Nama model** diisi dari pengaturan pengguna — tidak ditanam (hardcoded) di kode.
+  - **API key** hanya disimpan di keychain sistem operasi (Windows Credential Manager, macOS Keychain, Linux Secret Service, Android Keystore) — tidak pernah masuk log atau file `.dcore`.
+  - Tanpa AI terhubung, tombol AI menampilkan: **"Hubungkan AI untuk memakai fitur ini"**.
+  - Dialog konfirmasi eksplisit sebelum mengirim foto/data/geometri ke internet; batas biaya/anggaran & estimasi token (tahap 9).
+  - Output AI selalu lewat Command Bus dengan **pratinjau → terima / batal** dan bisa di-undo; skrip AI berjalan di sandbox.
+
+---
+
+## 7. Riset Prior Art Fitur Inovatif (Bagian 8D)
+
+Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian web (2026-12-30):
+
+| Fitur Usulan | Status di CAD Lain / Riset | Posisi Draften |
+|---|---|---|
+| **Jejak Alasan** (*Design Rationale*) | Sudah dibahas di riset ETO/knowledge modeling (Design Society, 2011) dan sebagian PLM/dimension style, tetapi jarang melekat langsung per dimensi dengan tautan standar ISO/SNI dan peringatan interaktif saat diubah. | Simpan metadata alasan, standar rujukan, dan status peringatan langsung di objek dimensi/parameter `.dcore`. |
+| **Dampak Perubahan** (*Change Impact*) | Konsep analisis dampak desain umum di PLM/AEC/BIM & riset parametric modeling, tetapi umumnya terpisah antar tool (CAD vs drawing vs CAM vs biaya). | Grafik dependensi lintas dokumen lokal (parameter → fitur → drawing → estimasi biaya/toolpath) dalam satu panel pratinjau sebelum Apply. |
+| **Peta Kerapuhan** (*Fragility Map*) | Belum ditemukan sebagai nama standar di CAD arus utama; mirip masalah *topological naming* & analisis ketergantungan pohon fitur yang sudah dikenal (mis. FreeCAD/RazorCAD/riset akademik). | Heuristik risiko revisi pada pohon fitur (referensi tepi/muka volatil, constraint nyaris berlebih/kurang, toleransi sempit) yang ditandai warna pada tree & viewport. |
+| **Kembaran Bengkel** (*Shop-floor Twin*) | Sudah ada di tool komersial seperti **HCL DFMPro (Machining Insights)** dan pustaka pahat CAM (mis. Autodesk Fusion), yang mengecek aksesibilitas pahat, radius, setup, dan batas mesin. | Profil mesin, pahat, dan stok lokal milik pengguna (JSON offline) yang memberi umpan balik langsung saat menggambar. |
+| **Umpan Balik Lapangan** (*Closed-loop Metrology*) | Sudah ada di ranah industri (**Metrologic Group**, penelitian CMM-to-CNC closed-loop). | Versi ringan ramah bengkel kecil: impor pengukuran manual/CSV/foto + bandingan deviasi terhadap nominal & saran penyesuaian toleransi. |
+| **Cabang Desain** (*Design Branches*) | Sudah ada secara matang di **Onshape**, **SOLIDWORKS PDM**, **CrownCAD**, **BranchCAD**, dan **CadCraft** (berbasis object-key merge). | Cabang lokal ringan di atas Command Bus / log `.dcore` (tanpa wajib cloud), dengan perbandingan visual berdampingan & selective merge. |
+| **Guru Kontekstual** (*Contextual Error Tutor*) | Sudah ada diagnostik error dasar & repair guide (mis. `OVERKILL`/constraint warning di AutoCAD/CAD parametrik), tetapi penjelasan sebab-akibat berbahasa awam & panduan perbaikan langsung di model masih terbatas. | Panel penjelasan error deterministik offline (opsional diperkaya AI) yang menyorot geometri penyebab + langkah perbaikan 1-klik lewat Command Bus. |
+
+---
+
+## 8. Distribusi, Release, & Update (Bagian 8, 8E, 8F)
+
+- **GitHub Actions (`.github/workflows/release.yml`, mulai tahap 1C):**
+  - Pemicu: push tag `v*` dan `workflow_dispatch`.
+  - Gate wajib: seluruh build, unit test, integrasi, dan uji file rusak **wajib lulus** sebelum draft release dibuat.
+  - Artefak:
+    - Windows: `.exe` (NSIS) / `.msi` (ditandai *belum ditandatangani* bila tanpa sertifikat EV berbayar).
+    - Linux: `.AppImage` dan `.deb`.
+    - macOS: `.dmg` (Intel `x86_64` & Apple Silicon `arm64`, *belum ditandatangani/notarized* bila tanpa Apple Developer berbayar).
+    - Android: `.apk` (ditandatangani keystore sendiri milik pengguna via GitHub Secrets — gratis).
+  - Rilis dibuat sebagai **draft** sampai semua artefak + `SHA256SUMS.txt` + catatan perubahan lengkap, lalu dipublikasikan.
+  - **Repository publik**: `vanan4744-afk/-DraftCore` berstatus `PUBLIC`, sehingga unduhan publik GitHub Releases tersedia di tier gratis.
+- **Biaya / Akun berbayar yang mungkin dibutuhkan (keputusan pengguna):**
+  - Penandatanganan kode Windows (sertifikat berbayar): *tidak wajib di awal*, akan memicu peringatan SmartScreen yang dijelaskan di halaman unduhan.
+  - Apple Developer Program (USD 99/thn untuk sign & notarization macOS): *tidak wajib di awal*, akan memicu peringatan Gatekeeper.
+  - Google Play / Android signing: *gratis* dengan keystore self-signed untuk sideload APK.
+  - Server kolaborasi real-time (tahap 10): *opsional*, dapat memakai host gratis/self-hosted saat diperlukan.
+- **Installer & Update Otomatis:**
+  - Installer menanyakan persetujuan pemasangan ("Pasang atau tidak?"), opsi shortcut, dan menyediakan uninstall standar OS.
+  - Update otomatis (tahap 10) mengambil rilis resmi bertanda tangan digital, menyediakan cadangan & rollback, dapat ditunda/dimatikan pengguna; ringkasan pembaruan opsional via AI (AI **tidak pernah** mengubah kode lokal).
+
+---
+
+## 9. Daftar Risiko Utama & Mitigasi
+
+| Risiko | Dampak | Mitigasi |
+|---|---|---|
+| **Merek dagang `Draften` (ex-`DraftCore`)** | Sedang (hukum/rebranding) | Sudah diganti ke `Draften` agar tidak bentrok dengan `draftcore.ai`. Wajib cek resmi DJKI/USPTO/EUIPO sebelum rilis publik. |
+| **Luas ruang lingkup (setara 10+ CAD dunia)** | Sangat Tinggi | Pembagian disiplin 10 tahap + subtahap (1A/1B/1C, dst.); larangan mock; fitur berat via bridge opsional. |
+| **Kompleksitas & waktu build Open CASCADE di CI/Android** | Tinggi | Isolasi di `dc-kernel-ffi` / `native/occt-bridge`; prebuilt cache di CI; verifikasi dukungan mobile/alternatif sebelum tahap 3. |
+| **Lisensi DWG (format berpemilik) & GPL/AGPL** | Tinggi | Dilarang link kode GPL ke inti; DWG lewat bridge eksternal opsional (`LibreDWG` / `ODA`) dengan pengungkapan batasan penuh. |
+| **Presisi koordinat GIS / UTM jutaan meter** | Sedang–Tinggi | Wajib `f64` + Floating Origin sejak tahap 1A dengan unit test otomatis. |
+| **Keamanan parser file luar** | Tinggi | Strict limits, no-panic rule, sanitasi SVG, fuzzing sejak tahap 1C. |
+| **Performa 50k garis & 5k part di GPU terintegrasi** | Tinggi | Instancing `wgpu`, frustum/spatial culling (BVH/R-tree), batching draw call, benchmark otomatis setiap tahap. |
+| **Platform yang belum bisa diuji fisik** | Sedang | Selalu laporkan jujur di akhir tahap (mis. macOS/Windows/Android asli jika hanya diuji di Linux devbox). |
+
+---
+
+## 10. Rencana Tahapan (1–10)
+
+- **Tahap 1A — Fondasi Inti (saat persetujuan diterima):** struktur workspace Rust/Tauri, `dc-math` (`f64`, floating origin, toleransi, unit mm), `dc-doc`, `dc-cmd` (Command Bus, undo/redo, preview, macro), `dc-io` (`.dcore` v1 + migrasi + atomic save + backup/autosave + fixture v1), CI build & test.
+- **Tahap 1B — UI Shell & Alur 2D Awal:** jendela utama sesuai suasana gambar referensi, ribbon clean-room, mode Sederhana/Lengkap, tema Terang/Gelap/Kustom (warna terpisah), ikon berwarna (≤ 5 warna), pencarian perintah, ViewCube, UCS triad, command line, garis & lingkaran sederhana via `wgpu` + Command Bus.
+- **Tahap 1C — Distribusi Awal, Benchmark & Keamanan:** installer awal semua platform, `.github/workflows/release.yml` (draft + SHA-256 + keystore guide), `dc-bench` dasar (cold start, 50k garis, RAM), korpus file rusak & fuzzing awal.
+- **Tahap 2 — 2D Drafting Lengkap & IO 2D:** kurva, polyline, spline, hatch, snap, layer, blok, dimensi, anotasi, layout kertas A4–A0, cetak berskala, command line lengkap, DXF/PDF/SVG aman, bridge DWG opsional.
+- **Tahap 3 — Kernel 3D & Parametrik:** integrasi OCCT, sketsa berconstraint, pohon fitur parametrik, direct modeling, konfigurasi/tabel desain/rumus, pemodelan berbasis kode (konsep skrip terbuka + Python sandbox).
+- **Tahap 4 — Surface, Mesh & Pemodelan Lanjutan:** surface presisi/kelas A, subdivision/freeform, mesh, sheet metal, weldment, mold, implicit/lattice, multi-body, 2D-ke-3D.
+- **Tahap 5 — Assembly, Gambar Teknik & STEP/IGES:** constraints assembly, assembly besar, clash check, exploded view, BOM, proyeksi otomatis ISO/SNI & ANSI, potongan/detail, GD&T, PMI, STEP/IGES, pengenalan fitur & perbaikan geometri, compare 2 versi.
+- **Tahap 6 — Animasi, Render & Simulasi:** kinematika, animasi, render (internal + bridge Blender), FEA (bridge CalculiX), CFD (bridge OpenFOAM), termal, toleransi, multiphysics/fatik/getaran/optimasi topologi, simulasi manufaktur.
+- **Tahap 7 — Manufaktur, CAM & Biaya:** CAM 2.5–5 sumbu, turning, simulasi toolpath/CNC/robot, post-processor kustom, G-code, 3D printing/slicing (bridge), nesting, CMM inspection, estimasi biaya/massa/karbon.
+- **Tahap 8 — Paket Bidang (Lintas Disiplin):** Arsitektur/BIM (IFC, clash, 4D/5D), Sipil/GIS (survei, topografi, jalan, struktur, pipa, RAB), Mesin, Otomotif, Kedirgantaraan, Desain Produk, Elektrikal (kabel/harness, ECAD/PCB), Perpipaan (P&ID), pustaka komponen ISO/DIN/ANSI/JIS/SNI, point cloud & reverse engineering.
+- **Tahap 9 — AI Multi-Penyedia (Opsional):** adapter DeepSeek/Gemini/Claude/GPT/lokal, OS keychain, foto/sketsa/suara/teks-ke-CAD, agen perancangan & koreksi, pemeriksa standar gambar otomatis, pencarian part mirip, auto-dimensi/BOM, batas biaya API.
+- **Tahap 10 — Kolaborasi, Ekosistem & Finalisasi:** edit bersama real-time, komentar/markup/revisi/hak akses, viewer ringan, presentasi, pratinjau AR/VR, impor shortcut CAD lain, toolbar kustom, multi-monitor, SpaceMouse, aksesibilitas, enkripsi/mode privasi/crash report opt-out, plugin SDK, update otomatis bertanda tangan, polish performa akhir.
+
+*Catatan: setiap tahap dapat dipecah menjadi subtahap (A, B, C, ...). Konfirmasi pengguna wajib sebelum lanjut ke tahap/subtahap berikutnya.*
+
+---
+
+## 11. Log Keputusan & Bukti Tahap
+
+### Tahap 1A — 2026-12-30
+- **Keputusan arsitektur:**
+  - Nama kerja diganti menjadi **Draften** (menghindari benturan `draftcore.ai`); ekstensi file native tetap `.dcore`.
+  - Lint workspace dikunci ketat: `unsafe_code = "forbid"`, `clippy::unwrap_used = "deny"`, `clippy::expect_used = "deny"`, `clippy::panic = "deny"`.
+  - Format `.dcore` v1 memakai ZIP-bundle (`manifest.json`, `scene.json`, `checksums.json` SHA-256) dengan `SecurityLimits` + scanner kedalaman JSON sebelum `serde_json`.
+  - `CommandBus` memiliki state `Document` secara eksklusif; preview menggunakan `working_doc` terisolasi agar AI/edit berisiko bisa dibatalkan tanpa mengotori riwayat undo.
+  - Bridge eksternal opsional disetujui pengguna (`LibreDWG`, `CalculiX`, `OpenFOAM`, `PrusaSlicer`/`CuraEngine`, `Blender`).
+- **Bukti uji (Linux Ubuntu 24.04, `rustc 1.100.0`):**
+  - `cargo fmt --all` lolos.
+  - `cargo clippy --workspace --all-targets -- -D warnings` lolos tanpa warning.
+  - `cargo test --workspace --all-targets` lolos: **16 passed, 0 failed** (`dc-math`: 4, `dc-doc`: 2, `dc-cmd`: 4, `dc-io` unit: 5, `dc-io` fixtures integration: 1).
+  - Fixture permanen dibuat & diverifikasi: `tests/fixtures/sample_v0.dcore` (638 B), `tests/fixtures/sample_v1.dcore` (1.212 B).
+- **Batasan tersisa:**
+  - Hanya diuji di **Linux** (belum Windows/macOS/Android fisik).
+  - Belum ada UI shell Tauri v2 / renderer `wgpu` (dijadwalkan di **Tahap 1B**).
+  - Workflow `.github/workflows/ci.yml` belum berjalan di remote GitHub karena repositori belum di-commit/push.
+

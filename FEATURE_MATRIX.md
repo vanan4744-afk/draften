@@ -1,0 +1,222 @@
+# FEATURE_MATRIX.md — Peta Kemampuan Fungsional Draften
+
+> Legend status: **`belum`** | **`sebagian`** | **`selesai`** | **`teruji`**  
+> Aturan: proyek belum selesai selama masih ada baris yang belum berstatus `teruji`. Fitur yang memerlukan lisensi/perangkat keras/bridge eksternal ditandai jujur di kolom **Catatan / Lisensi / Bridge**.  
+> Semua kemampuan dari aplikasi CAD referensi dunia (Siemens NX, SolidWorks, AutoCAD, nanoCAD, LibreCAD, MendyCAD, MecAgent, OpenSCAD, CATIA, dll.) dipetakan berdasarkan **FUNGSI**, bukan merek.
+
+---
+
+## A. Fondasi Inti, Presisi, File & Distribusi (Tahap 1)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-001 | Struktur monorepo Rust + Tauri v2 + TypeScript + CI build/test | 1A | sebagian | Workspace Rust + `ci.yml` lokal lolos; Tauri v2/TS UI di 1B & CI remote belum di-push |
+| F-002 | Kernel matematika & koordinat double precision (`f64`) | 1A | teruji | `dc-math` unit test lulus (Linux) |
+| F-003 | Floating origin / origin offset (RTE `f32` hanya untuk GPU) | 1A | teruji | Uji UTM jutaan meter lulus; integrasi GPU `wgpu` di 1B |
+| F-004 | Satuan internal tunggal (`mm`) + konversi tampilan (`mm/cm/m/in/ft`) | 1A | teruji | `dc-math::units` round-trip lulus |
+| F-005 | Konfigurasi toleransi geometri terpusat & terdokumentasi | 1A | teruji | `crates/dc-math/src/tolerance.rs` |
+| F-006 | Definisi kertas A4–A0 & proyeksi sudut 1 (ISO/SNI) / sudut 3 (ANSI) | 1A | teruji | `dc-doc::drafting` lulus |
+| F-007 | Unified Command Bus (satu jalur mutasi semua sumber) | 1A | teruji | `dc-cmd::bus` lulus |
+| F-008 | Undo/Redo berbasis transaksi (dibatasi ruang penyimpanan) | 1A | teruji | Uji 1.200 langkah & grouped transaction lulus |
+| F-009 | Mode transaksi Pratinjau → Terima / Batal | 1A | teruji | Accept & cancel terisolasi di `dc-cmd` lulus |
+| F-010 | Rekaman & pemutaran macro berbasis Command Bus | 1A | teruji | Record, JSON round-trip & replay 1 undo lulus |
+| F-011 | Format native `.dcore` berversi + migrasi otomatis + fixture uji | 1A | teruji | `sample_v0.dcore` & `sample_v1.dcore`, migrasi `v0→v1`, guard versi baru |
+| F-012 | Atomic save (temp + fsync + checksum + rename), backup, & autosave/recovery | 1A | teruji | `.bak`, checksum SHA-256, & recovery lulus |
+| F-013 | Jendela utama default sesuai suasana gambar referensi (clean-room) | 1B | belum | Header gelap, kanvas krem, ribbon |
+| F-014 | Mode UI ganda: **Sederhana** (2D ringan) & **Lengkap** (profesional) | 1B | belum | File `.dcore` sama |
+| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | belum | Simpan/muat preset JSON |
+| F-016 | Ikon orisinal berwarna selektif (2–4 per panel, maks 5 warna semantik) | 1B | belum | Bisa diubah/dimatikan |
+| F-017 | Pencarian perintah (Search Command), command line, & shortcut kustom | 1B | belum | Di top bar & bottom dock |
+| F-018 | Bahasa Indonesia & English (i18n JSON) | 1B | belum | Bisa diganti runtime |
+| F-019 | ViewCube (TOP/FRONT/RIGHT) & triad koordinat X/Y/Z di viewport `wgpu` | 1B | belum | Render GPU, bukan statis |
+| F-020 | Primitif uji alur end-to-end: garis & lingkaran via Command Bus | 1B | belum | Verifikasi pan/zoom/undo/save |
+| F-021 | Dukungan dasar sentuh & stylus (Android layout responsif) | 1B | belum | Target penuh diuji perangkat nyata |
+| F-022 | Tutorial interaktif dasar | 1B | belum | Berjalan offline |
+| F-023 | Installer awal Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), Android (`.apk`) | 1C | belum | Unsigned desktop bila tanpa sertifikat; APK wajib keystore |
+| F-024 | Prompt installer ("Pasang atau tidak?"), shortcut, & uninstall standar OS | 1C | belum | Mengikuti konvensi tiap OS |
+| F-025 | Workflow `.github/workflows/release.yml` (gate tes, draft release, SHA-256, pinned actions) | 1C | belum | Repo `PUBLIC` terverifikasi |
+| F-026 | Benchmark otomatis dasar: cold start ≤ 3 dtk, 50k garis 60 fps, RAM kosong ≤ 500 MB | 1C | belum | `dc-bench` |
+| F-027 | Uji file rusak & fuzzing parser `.dcore` + pembatas memori/kedalaman | 1C | belum | Anti-panic / no crash |
+
+---
+
+## B. 2D Drafting & Interoperabilitas 2D (Tahap 2)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-101 | Garis, polylines, konstruksi, ray, xline, multi-line | 2 | belum | `f64` |
+| F-102 | Lingkaran, busur (arc), elips, poligon, spline (NURBS 2D) | 2 | belum | |
+| F-103 | Object snap lengkap (endpoint, midpoint, center, quadrant, intersection, tangent, perpendicular, nearest, grid) & ortho/polar tracking | 2 | belum | |
+| F-104 | Alat modifikasi: move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer, break, join, array | 2 | belum | Via Command Bus |
+| F-105 | Manajemen layer (warna, tipe garis, ketebalan, lock, freeze, hide, filter, group) | 2 | belum | |
+| F-106 | Blok & blok berparameter/dinamis, atribut, referensi eksternal (XRef) | 2 | belum | |
+| F-107 | Dimensi lengkap (linear, aligned, angular, radius, diameter, ordinate, leader, baseline, chain) & dimension style | 2 | belum | ISO/SNI/ANSI |
+| F-108 | Anotasi: teks tunggal/paragraf, tabel, simbol teknik, revisi cloud | 2 | belum | |
+| F-109 | Hatch, pola gradien, pengisian batas otomatis & deteksi island | 2 | belum | |
+| F-110 | Model space & Paper space/Layout (kertas A4–A0, viewport berskala, title block) | 2 | belum | |
+| F-111 | Cetak / Plot berskala & plot style (CTB/STB) | 2 | belum | Export PDF vektor |
+| F-112 | Command line penuh dengan alias, riwayat, autocomplete, & ekspresi matematika | 2 | belum | |
+| F-113 | Utilitas pembersih gambar (hapus duplikat/overlap, purge, audit) | 2 | belum | Tanpa salin kode luar |
+| F-114 | Impor & ekspor DXF (validasi ketat, batas ukuran, uji file rusak) | 2 | belum | Clean-room / MIT crate |
+| F-115 | Impor & ekspor SVG (sanitasi XSS: blok `<script>`, `on*`, URL eksternal) | 2 | belum | Aman |
+| F-116 | Impor & ekspor PDF vektor (skala akurat) | 2 | belum | Perlu eval library Apache/MIT |
+| F-117 | Impor/ekspor DWG (melalui bridge eksternal opsional) | 2 | belum | **Risiko lisensi:** LibreDWG (GPL-3.0) atau ODA Converter (freeware tertutup). Keterbatasan DWG penuh dilaporkan jujur. |
+
+---
+
+## C. Kernel 3D, Parametrik & Pemodelan Berbasis Kode (Tahap 3)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-201 | Integrasi kernel B-Rep 3D (Open CASCADE via C ABI dinamis) | 3 | belum | LGPL-2.1 + OCCT exception; **belum terpasang lokal** |
+| F-202 | Sketsa 2D/3D berconstraint geometrik & dimensional (solver `f64`) | 3 | belum | Indikator under/fully/over-constrained |
+| F-203 | Pohon fitur parametrik (history-based): extrude, revolve, sweep, loft, hole, rib, shell, draft, fillet, chamfer, pattern | 3 | belum | Penamaan topologi stabil |
+| F-204 | Direct / Synchronous modeling (push/pull face, move/offset/delete face tanpa syarat history) | 3 | belum | |
+| F-205 | Operasi Boolean solid (union, subtract, intersect, split) | 3 | belum | |
+| F-206 | Konfigurasi & keluarga part (part families) | 3 | belum | Bagian 8B |
+| F-207 | Tabel desain (design table) & persamaan/parameter/rumus global | 3 | belum | Bagian 8B |
+| F-208 | Desain top-down (layout skeleton & referensi lintas part) | 3 | belum | Bagian 8B |
+| F-209 | Pemodelan berbasis kode (konsep parametrik skrip CSG/B-Rep terbuka) | 3 | belum | Clean-room; **dilarang salin GPL OpenSCAD** |
+| F-210 | API skrip Python, plugin, & sandbox eksekusi dengan izin eksplisit | 3 | belum | Lewat Command Bus |
+
+---
+
+## D. Surface, Mesh, Sheet Metal & Pemodelan Lanjutan (Tahap 4)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-301 | Surface modeling (ruled, loft, sweep, boundary, fill, trim, knit, offset) | 4 | belum | |
+| F-302 | Surface Kelas A (kontinuitas G2/G3, zebra/curvature comb analysis) | 4 | belum | Otomotif & kedirgantaraan |
+| F-303 | Subdivision / freeform modeling | 4 | belum | Bagian 8B |
+| F-304 | Mesh modeling, remesh, repair, decimate, boolean mesh (STL/OBJ/3MF) | 4 | belum | |
+| F-305 | Pemodelan implisit (SDF) & lattice structures | 4 | belum | Bagian 8B |
+| F-306 | Pemodelan multi-body dalam satu part | 4 | belum | Bagian 8B |
+| F-307 | Sheet metal (base flange, edge flange, miter, hem, bend table/K-factor, unfold/flat pattern, DXF export) | 4 | belum | |
+| F-308 | Weldment & profil struktural (cut list otomatis) | 4 | belum | |
+| F-309 | Mold design (parting line, parting surface, core/cavity split, draft analysis) | 4 | belum | |
+| F-310 | Generative design dasar (optimasi berbasis batasan beban & manufaktur) | 4 | belum | Terintegrasi tahap 6 solver |
+| F-311 | Konversi 2D ke 3D dari DXF, PDF vektor, atau hasil pindai | 4 | belum | Bagian 8B |
+
+---
+
+## E. Assembly, Gambar Teknik, BOM & STEP/IGES (Tahap 5)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-401 | Assembly constraints/mates (coincident, concentric, tangent, distance, angle, gear, screw, cam, limit) | 5 | belum | |
+| F-402 | Penanganan assembly besar (lightweight, LOD, instancing GPU, occlusion culling) | 5 | belum | Target 1k part 60 fps / 5k part ≥ 30 fps |
+| F-403 | Deteksi tabrakan (clash/interference) & clearance check | 5 | belum | |
+| F-404 | Exploded view & jalur garis ledakan (explode lines) | 5 | belum | |
+| F-405 | Bill of Materials (BOM) otomatis, sinkron, & ekspor CSV/XLSX/PDF | 5 | belum | |
+| F-406 | Library komponen standar parametrik (ISO, DIN, ANSI, JIS, SNI) | 5 | belum | Baut, mur, bearing, profil baja |
+| F-407 | Gambar teknik sinkron dari model 3D (tampak depan/atas/samping/iso, potongan, detail, broken view, auxiliary) | 5 | belum | Sudut 1 (ISO/SNI) & sudut 3 (ANSI) |
+| F-408 | GD&T & PMI (Product Manufacturing Information) 2D & 3D | 5 | belum | ISO 1101 / ASME Y14.5 |
+| F-409 | Impor & ekspor STEP (AP203/AP214/AP242) & IGES | 5 | belum | Via OCCT + validasi keamanan |
+| F-410 | Pengenalan fitur (feature recognition) pada file impor B-Rep | 5 | belum | Bagian 8B |
+| F-411 | Perbaikan geometri impor otomatis (heal gaps, normals, duplicate faces) | 5 | belum | Bagian 8B |
+| F-412 | Pembanding dua versi model (visual diff 3D & metrik volume/massa) | 5 | belum | Bagian 8B |
+
+---
+
+## F. Animasi, Render & Simulasi CAE (Tahap 6)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-501 | Kinematika & animasi mekanisme (joint, motor, timeline, keyframe, export video) | 6 | belum | |
+| F-502 | Render PBR real-time (viewport) & ray-tracing sinematik (bridge eksternal) | 6 | belum | **Bridge opsional:** Blender (GPL-2.0+) |
+| F-503 | FEA struktural (linear statik, tegangan, deformasi, faktor keamanan) | 6 | belum | **Bridge opsional:** CalculiX (GPL-2.0); tidak ada di Android native |
+| F-504 | CFD aliran fluida | 6 | belum | **Bridge opsional:** OpenFOAM (GPL-3.0); tidak ada di Android native |
+| F-505 | Simulasi termal (konduksi, konveksi, radiasi) | 6 | belum | Bridge CalculiX / solver terbuka |
+| F-506 | Analisis tumpukan toleransi (1D/3D tolerance stack-up) | 6 | belum | |
+| F-507 | Simulasi multiphysics, fatik (fatigue), getaran (modal/harmonik), & benturan | 6 | belum | Bagian 8B; lewat bridge solver |
+| F-508 | Optimasi topologi & studi parameter (DOE/sweep) | 6 | belum | Bagian 8B |
+| F-509 | Simulasi proses: cetak injeksi, pengecoran, pembentukan pelat, & 3D printing | 6 | belum | Bagian 8B; evaluasi solver open-source gratis |
+
+---
+
+## G. Manufaktur, CAM, 3D Printing & Biaya (Tahap 7)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-601 | CAM Milling 2.5D, 3-axis, & 4/5-axis | 7 | belum | |
+| F-602 | CAM Turning / bubut & mill-turn | 7 | belum | |
+| F-603 | Simulasi toolpath, penghapusan material, & deteksi kolisi pahat/holder | 7 | belum | |
+| F-604 | Simulasi mesin CNC & lengan robot industri | 7 | belum | Bagian 8B |
+| F-605 | Post-processor yang dapat dikustom & keluaran G-code terverifikasi | 7 | belum | |
+| F-606 | 3D Printing / Slicing (STL/3MF → G-code) | 7 | belum | **Bridge opsional:** PrusaSlicer / CuraEngine (AGPL-3.0) |
+| F-607 | Nesting otomatis 2D (lembaran/plat) & optimasi sisa bahan | 7 | belum | |
+| F-608 | Inspeksi CMM (rencana probing, impor data pengukuran, laporan deviasi) | 7 | belum | Bagian 8B |
+| F-609 | Estimasi biaya, massa, volume material, & jejak karbon | 7 | belum | Bagian 8B |
+
+---
+
+## H. Paket Bidang & Rekayasa Lintas Disiplin (Tahap 8)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-701 | Arsitektur & BIM: dinding/pintu/jendela/lantai/atap parametrik, impor/ekspor IFC | 8 | belum | Evaluasi parser IFC berlisensi permisif/LGPL |
+| F-702 | BIM lanjutan: clash detection, jadwal 4D, & biaya 5D | 8 | belum | Bagian 8B |
+| F-703 | Sipil & konstruksi: survei, topografi (TIN/kontur), alinyemen jalan, struktur, pipa, RAB | 8 | belum | Wajib floating origin UTM |
+| F-704 | Integrasi GIS (koordinat geografis, proyeksi, layer peta dasar opsional) | 8 | belum | Bagian 8B |
+| F-705 | Paket Mesin & Manufaktur (template, standar ISO/DIN/SNI, toleransi poros-lubang) | 8 | belum | |
+| F-706 | Paket Otomotif (class-A surfacing tools, BIW packaging, ergonomi dasar) | 8 | belum | |
+| F-707 | Paket Kedirgantaraan (generator airfoil, komposit berlapis, surface presisi) | 8 | belum | |
+| F-708 | Paket Desain Produk (render studio, ergonomi, draft/mold workflow) | 8 | belum | |
+| F-709 | Paket Elektrikal: kabel & harness 3D, skematik, serta pertukaran PCB/ECAD | 8 | belum | Bagian 8B |
+| F-710 | Paket Perpipaan: P&ID, routing pipa 3D, isometrik spool | 8 | belum | Bagian 8B |
+| F-711 | Point cloud & reverse engineering (impor LAS/LAZ/E57/PLY, mesh fit, section slice) | 8 | belum | |
+
+---
+
+## I. AI Opsional Multi-Penyedia (Tahap 9)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-801 | Tab tunggal `AI` di ribbon; seluruh fungsi CAD berjalan normal tanpa AI | 9 | belum | Tampil pesan "Hubungkan AI untuk memakai fitur ini" |
+| F-802 | Antarmuka adapter tunggal: DeepSeek, Google Gemini, Anthropic Claude, OpenAI GPT, & model lokal offline | 9 | belum | Nama model dari Settings (no hardcode) |
+| F-803 | Penyimpanan API key di keychain OS (zero log, zero simpan di `.dcore`) | 9 | belum | Wajib |
+| F-804 | Persetujuan privasi eksplisit sebelum data/foto dikirim ke internet | 9 | belum | Wajib |
+| F-805 | Perkiraan biaya pemakaian API & batas anggaran pengguna | 9 | belum | Bagian 8B |
+| F-806 | Foto ke CAD (kamera/unggah → deteksi benda, minta ukuran acuan & sudut lain, tandai ukuran perkiraan) | 9 | belum | Output parametrik + pratinjau |
+| F-807 | Teks ke CAD (Bahasa Indonesia & Inggris → sketsa, part, assembly, gambar) | 9 | belum | Lewat Command Bus + pratinjau |
+| F-808 | Gambar tangan / sketsa foto ke model parametrik | 9 | belum | Bagian 8B |
+| F-809 | Perintah suara ke perintah Command Bus (offline/opsional API) | 9 | belum | Bagian 8B |
+| F-810 | Agen perancangan & koreksi (cek error, DFM, standar, eksekusi perintah dengan konfirmasi) | 9 | belum | Skrip AI di sandbox |
+| F-811 | Pemeriksa standar gambar otomatis (ISO/SNI/ANSI) dengan penjelasan perbaikan | 9 | belum | Bagian 8B |
+| F-812 | Pencarian part mirip (geometri/metadata) serta dimensi & BOM otomatis | 9 | belum | Bagian 8B |
+
+---
+
+## J. Data, Kolaborasi, UX Lanjutan, Keamanan & Update (Tahap 10)
+
+| ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
+|---|---|---|---|---|
+| F-901 | Riwayat versi lokal & manajemen data produk (PDM ringan: check-in/out, metadata, status rilis) | 10 | belum | |
+| F-902 | Edit bersama real-time (sinkronisasi log Command Bus) | 10 | belum | Opsional server self-host |
+| F-903 | Komentar, markup, persetujuan revisi, & hak akses peran | 10 | belum | Bagian 8B |
+| F-904 | Viewer ringan untuk klien & mode presentasi | 10 | belum | Bagian 8B |
+| F-905 | Pratinjau AR/VR (WebXR / export USDZ/glTF) | 10 | belum | Bagian 8B |
+| F-906 | Impor kebiasaan shortcut & alias perintah pengguna CAD lain | 10 | belum | Tanpa meniru tampilan |
+| F-907 | Toolbar kustom, dukungan multi-monitor, & SpaceMouse (3Dconnexion/HID) | 10 | belum | Bagian 8B |
+| F-908 | Aksesibilitas (navigasi keyboard penuh, kontras tinggi, screen reader labels) | 10 | belum | Bagian 8B |
+| F-909 | Enkripsi file `.dcore` (opsional), mode privasi tanpa internet, & crash report opt-out | 10 | belum | Bagian 8B |
+| F-910 | Update otomatis bertanda tangan digital (cadangan, rollback, tunda/matikan, ringkasan AI opsional) | 10 | belum | Ambil dari GitHub Releases resmi |
+| F-911 | Verifikasi akhir seluruh benchmark 7D (desktop & perangkat Android nyata) | 10 | belum | Target tidak boleh diturunkan tanpa izin |
+
+---
+
+## K. Fitur Inovatif Usulan (Bagian 8D — Prototipe Setelah Fitur Dasar Teruji)
+
+| ID | Fungsi / Kemampuan | Tahap Prototipe | Status | Hasil Cek Prior Art |
+|---|---|---|---|---|
+| F-X01 | **Jejak Alasan** (alasan, sumber standar, peringatan ubah per dimensi) | 3 (2D dim di 2) | belum | Riset ETO/design rationale ada; integrasi per dimensi+SNI/ISO jarang di desktop ringan. |
+| F-X02 | **Dampak Perubahan** (part, gambar, biaya, toolpath terdampak sebelum apply) | 5 (dasar) / 7 (biaya & CAM) | belum | Konsep umum di PLM/BIM; penyatuan lintas CAD-drawing-CAM lokal. |
+| F-X03 | **Peta Kerapuhan** (skor risiko fitur rentan gagal saat direvisi) | 3 | belum | Belum jadi nama standar arus utama; terkait topological naming & constraint health. |
+| F-X04 | **Kembaran Bengkel** (batas desain mengikuti mesin, pahat, & stok milik pengguna) | 7 | belum | Sudah ada di HCL DFMPro & pustaka pahat CAM; versi ringan offline untuk bengkel kecil. |
+| F-X05 | **Umpan Balik Lapangan** (foto/ukuran hasil jadi vs model → saran toleransi) | 7 | belum | Sudah ada di metrologi industri (CMM-to-CNC); versi ramah UKM dengan CSV/manual/foto. |
+| F-X06 | **Cabang Desain** (eksperimen alternatif berdampingan + merge selektif) | 5 | belum | Sudah ada di Onshape, SOLIDWORKS PDM, CrownCAD, BranchCAD, CadCraft. |
+| F-X07 | **Guru Kontekstual** (penjelasan sebab error + perbaikan di model) | 3 | belum | Diagnostik dasar ada; panduan kontekstual Bahasa Indonesia + fix Command Bus 1-klik. |
+
+---
+
+*Ringkasan progres saat ini (akhir Tahap 1A): **11 / 136 fitur** berstatus `teruji`, **1 / 136** `sebagian` (`F-001`), **124 / 136** `belum` — menunggu persetujuan masuk **Tahap 1B**.*

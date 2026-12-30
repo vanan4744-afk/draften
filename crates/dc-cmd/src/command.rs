@@ -1,0 +1,128 @@
+//! Typed command envelopes routed through Draften's Unified Command Bus.
+
+use chrono::{DateTime, Utc};
+use dc_doc::{
+    ColorRgba, EntityId, LayerId, PaperOrientation, PaperSize, ProjectionAngle, RationaleNote,
+};
+use dc_math::{DisplayUnit, FloatingOrigin, Point2};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Origin of a mutation request. All sources share the exact same bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandSource {
+    Ui,
+    Cli,
+    Script,
+    Plugin,
+    Ai,
+    Macro,
+    Remote,
+}
+
+/// Serializable command payload (expanded across Stages 2–10).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum CommandPayload {
+    AddLine2D {
+        #[serde(default = "EntityId::new")]
+        id: EntityId,
+        layer_id: Option<LayerId>,
+        start: Point2,
+        end: Point2,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rationale: Option<RationaleNote>,
+    },
+    AddCircle2D {
+        #[serde(default = "EntityId::new")]
+        id: EntityId,
+        layer_id: Option<LayerId>,
+        center: Point2,
+        radius_mm: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rationale: Option<RationaleNote>,
+    },
+    DeleteEntity {
+        id: EntityId,
+    },
+    CreateLayer {
+        #[serde(default = "LayerId::new")]
+        id: LayerId,
+        name: String,
+        #[serde(default)]
+        color: ColorRgba,
+        #[serde(default = "default_lineweight_mm")]
+        lineweight_mm: f64,
+    },
+    SetDisplayUnit {
+        unit: DisplayUnit,
+    },
+    SetPaper {
+        size: PaperSize,
+        orientation: PaperOrientation,
+    },
+    SetProjectionAngle {
+        angle: ProjectionAngle,
+    },
+    SetOriginOffset {
+        origin: FloatingOrigin,
+    },
+}
+
+fn default_lineweight_mm() -> f64 {
+    0.25
+}
+
+impl CommandPayload {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::AddLine2D { .. } => "add_line_2d",
+            Self::AddCircle2D { .. } => "add_circle_2d",
+            Self::DeleteEntity { .. } => "delete_entity",
+            Self::CreateLayer { .. } => "create_layer",
+            Self::SetDisplayUnit { .. } => "set_display_unit",
+            Self::SetPaper { .. } => "set_paper",
+            Self::SetProjectionAngle { .. } => "set_projection_angle",
+            Self::SetOriginOffset { .. } => "set_origin_offset",
+        }
+    }
+}
+
+/// Complete transaction envelope carrying audit metadata and payload.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommandEnvelope {
+    pub id: Uuid,
+    pub source: CommandSource,
+    pub timestamp: DateTime<Utc>,
+    pub payload: CommandPayload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl CommandEnvelope {
+    pub fn new(source: CommandSource, payload: CommandPayload) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            source,
+            timestamp: Utc::now(),
+            payload,
+            label: None,
+        }
+    }
+
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+}
+
+/// Structured result emitted after executing a command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandOutcome {
+    pub envelope_id: Uuid,
+    pub command_name: String,
+    pub preview: bool,
+    pub created_entity: Option<EntityId>,
+    pub created_layer: Option<LayerId>,
+}

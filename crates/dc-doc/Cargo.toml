@@ -1,0 +1,16 @@
+[package]
+name = "dc-doc"
+description = "Document model, entities, layers, paper sizes, projection standards, and version metadata for Draften"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dc-math.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+
+[lints]
+workspace = true
