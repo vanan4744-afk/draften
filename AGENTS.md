@@ -53,4 +53,4 @@ Setiap agen dan sesi pengembangan **wajib** mematuhi seluruh aturan berikut tanp
 - Kunci versi setiap action (SHA atau tag immutable) dan pakai izin (`permissions`) minimum.
 - Release hanya dibuat dari tag `v*` / `workflow_dispatch` setelah seluruh tes lolos, sebagai draft terlebih dahulu, lengkap dengan checksum SHA-256.
 - Jangan pernah menyimpan keystore, sertifikat, atau API secret di repositori.
-- Transisi repositori: saat ini remote GitHub masih `vanan4744-afk/-DraftCore`; setelah diganti nama menjadi `vanan4744-afk/draften`, perbarui remote lokal dan seluruh rujukan URL sesuai checklist di `docs/RELEASE_AND_SECRETS.md`.
+- Repositori resmi: `vanan4744-afk/draften` (telah diganti nama dari `-DraftCore` pada 2027-01-01; folder lokal VM tetap `/home/antigravity/vanan4744-afk/-DraftCore` sampai environment di-clone ulang).

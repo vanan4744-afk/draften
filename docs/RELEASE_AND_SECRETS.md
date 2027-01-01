@@ -51,17 +51,12 @@ Jika secret Android belum diisi, job `build-android` akan dilewati secara bersih
    - Membangun Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`arm64` & `x64` `.dmg`), dan Android (`.apk` jika secret tersedia).
    - Meratakan seluruh artefak ke `release-files/`, menghasilkan `SHA256SUMS.txt`, dan menyimpan rilis sebagai **Draft** untuk Anda periksa sebelum dipublikasikan.
 
-## 5. Checklist Ganti Nama Repositori (`-DraftCore` → `draften`)
-Saat ini URL GitHub masih `https://github.com/vanan4744-afk/-DraftCore` (per `gh repo view`, belum diganti). Setelah Anda mengganti nama repositori di **GitHub → Settings → General → Repository name**:
-1. Perbarui remote lokal:
-   ```bash
-   git remote set-url origin https://github.com/vanan4744-afk/draften.git
-   ```
-2. Perbarui rujukan URL/nama repositori di:
-   - `PLAN.md` (header repositori, diagram struktur monorepo, dan bagian rilis),
-   - `AGENTS.md` (catatan transisi repositori),
-   - tautan `file:///home/antigravity/vanan4744-afk/-DraftCore/...` bila folder lokal ikut diganti nama,
-   - konfigurasi updater otomatis (Tahap 10) agar mengarah ke `vanan4744-afk/draften`.
+## 5. Status Nama Repositori (`-DraftCore` → `draften`) — Selesai
+Repositori GitHub telah resmi diganti nama menjadi **`https://github.com/vanan4744-afk/draften`** (2027-01-01):
+1. Remote lokal `origin` telah diperbarui: `https://github.com/vanan4744-afk/draften.git`.
+2. Rujukan repositori di `AGENTS.md`, `PLAN.md`, dan dokumen ini telah diperbarui ke `vanan4744-afk/draften`.
+3. *Catatan lokal:* direktori kerja VM saat ini masih bernama `/home/antigravity/vanan4744-afk/-DraftCore` sehingga default path dev lokal di `apps/desktop/src/main.ts` tetap dipertahankan agar tidak rusak sebelum folder lokal ikut diganti nama.
+4. Konfigurasi updater otomatis (Tahap 10) akan diarahkan ke `vanan4744-afk/draften`.
 
 ## 6. Peringatan Keamanan OS (Installer Tanpa Sertifikat Berbayar)
 - **Windows:** SmartScreen dapat menampilkan *"Windows protected your PC"*. Klik *More info → Run anyway* setelah memverifikasi checksum SHA-256.

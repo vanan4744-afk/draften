@@ -2,7 +2,7 @@
 
 > Status: **Tahap 2C (penutup Tahap 2) selesai & teruji lokal (Rust 34 tes + fuzz DXF/SVG + PDF + UI E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 3.**  
 > Tanggal penyusunan: 2026-12-30  
-> Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
+> Repositori: `vanan4744-afk/draften` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia; diganti nama dari `-DraftCore` pada 2027-01-01).
 
 ---
 
@@ -61,7 +61,7 @@ Catatan tema & aksesibilitas:
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ IPC / Typed Messages (CommandEnvelope)
 ┌───────────────────────────────────▼────────────────────────────────────┐
-│                    Rust Core Engine (draftcore-core)                   │
+│                     Rust Core Engine (draften-core)                    │
 │  • Unified Command Bus (satu-satunya jalur mutasi dokumen)             │
 │  • Undo/Redo Transaction Log & Macro Recorder                          │
 │  • Preview / Accept / Cancel Sandbox State                             │
@@ -88,7 +88,7 @@ Catatan tema & aksesibilitas:
 ### Struktur Repositori (Monorepo)
 
 ```text
--DraftCore/
+draften/
 ├── PLAN.md
 ├── FEATURE_MATRIX.md
 ├── AGENTS.md
@@ -235,7 +235,7 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
     - macOS: `.dmg` (Intel `x86_64` & Apple Silicon `arm64`, *belum ditandatangani/notarized* bila tanpa Apple Developer berbayar).
     - Android: `.apk` (ditandatangani keystore sendiri milik pengguna via GitHub Secrets — gratis).
   - Rilis dibuat sebagai **draft** sampai semua artefak + `SHA256SUMS.txt` + catatan perubahan lengkap, lalu dipublikasikan.
-  - **Repository publik**: `vanan4744-afk/-DraftCore` berstatus `PUBLIC`, sehingga unduhan publik GitHub Releases tersedia di tier gratis.
+  - **Repository publik**: `vanan4744-afk/draften` berstatus `PUBLIC`, sehingga unduhan publik GitHub Releases tersedia di tier gratis.
 - **Biaya / Akun berbayar yang mungkin dibutuhkan (keputusan pengguna):**
   - Penandatanganan kode Windows (sertifikat berbayar): *tidak wajib di awal*, akan memicu peringatan SmartScreen yang dijelaskan di halaman unduhan.
   - Apple Developer Program (USD 99/thn untuk sign & notarization macOS): *tidak wajib di awal*, akan memicu peringatan Gatekeeper.
@@ -398,7 +398,7 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
     - 20× siklus simpan/buka `.drf`: `49.644 KB → 49.940 KB` (delta `+296 KB`).
   - `npm run build` (`tsc --noEmit && vite build`) — lolos (524 ms).
   - Playwright E2E Stage 1C — **`ALL_STAGE_1C_E2E_PASSED`** (`VIEWPORT_WIDTH_1280: 838`, 0 console/page/network error).
-  - GitHub Actions CI run sebelumnya (`3927e0f`): **`success`** (`https://github.com/vanan4744-afk/-DraftCore/actions/runs/53108771531`).
+  - GitHub Actions CI run sebelumnya (`3927e0f`): **`success`** (`https://github.com/vanan4744-afk/draften/actions/runs/53108771531`).
 - **Batasan tersisa (laporan jujur):**
   - `libwebkit2gtk-4.1-dev` **belum terpasang** di devbox Linux ini, sehingga build biner desktop `tauri build` belum dijalankan lokal (dijalankan di runner Ubuntu/Windows/macOS via `release.yml`).
   - `.github/workflows/release.yml` belum dipicu dari tag `v*` di GitHub.
@@ -481,7 +481,7 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
     - `Mandatory Quality & Security Gate`, `linux-x64` (`Draften_0.2.0_amd64.AppImage` 83,18 MiB + `.deb`), `windows-x64` (`Draften_0.2.0_x64-setup.exe` 2,34 MiB + `.msi` 3,50 MiB), `macos-x64` (`Draften_0.2.0_x64.dmg` 3,58 MiB), dan `Build Android APK` (skip bersih karena secret belum diisi) **semuanya `success` tanpa error kode**.
     - **`macos-arm64` dibatalkan oleh GitHub** setelah menunggu 15 menit (`"The job was not acquired by Runner of type hosted even after multiple attempts"` / kendala kapasitas runner `macos-latest` arm64).
     - **Perbaikan `.github/workflows/release.yml`:** ubah `macos-arm64` ke cross-compile `--target aarch64-apple-darwin` di runner `macos-15-intel` (yang terbukti tersedia & lolos 6m 23s), set `fail-fast: false`, dan tambahkan `timeout-minutes: 30`.
-  - **Batasan jujur tersisa:** `cargo build` biner `draften-desktop` (`src-tauri`) tidak dijalankan lokal karena `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux ini (sudah terverifikasi di runner CI Linux/Windows/macOS x64). Cross-compile `macos-arm64` di `macos-15-intel` akan terverifikasi saat push ulang `v0.2.0`. Repo GitHub masih bernama `vanan4744-afk/-DraftCore` (checklist pembaruan ke `draften` ada di `docs/RELEASE_AND_SECRETS.md`).
+  - **Batasan jujur tersisa:** `cargo build` biner `draften-desktop` (`src-tauri`) tidak dijalankan lokal karena `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux ini (sudah terverifikasi di runner CI Linux/Windows/macOS x64). Run Release `v0.2.0` (`53125873224`) **selesai `success` di seluruh 4 platform desktop** (`Draften_0.2.0_amd64.AppImage`/`.deb`, `Draften_0.2.0_x64-setup.exe`/`.msi`, `Draften_0.2.0_x64.dmg`, `Draften_0.2.0_aarch64.dmg` + `SHA256SUMS.txt`). Repositori GitHub telah resmi diganti nama menjadi `vanan4744-afk/draften` (2027-01-01).
 - **Pembaruan rencana:**
   - Menambahkan **Bagian 10A** (polesan interaksi mouse 2D: *hover highlight*, *box/window multi-select*, *dynamic input* + 3 prioritas harian `sebagian`: `F-103`, `F-104`, `F-114`).
   - Menambahkan **Bagian 10B** (trait `GeometryKernel`, build/ukuran/packaging OCCT LGPL-2.1 dinamis, fallback Android, serta transisi Canvas 2D → `wgpu` 3D).
