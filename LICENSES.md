@@ -1,6 +1,6 @@
 # LICENSES.md — Daftar Dependensi, Lisensi, & Risiko Hukum Draften
 
-> Status: **Persiapan `v0.2.0` & Tahap 3A–3D — 0 dependensi eksternal baru (DXF/SVG/PDF/DWG bridge murni Rust std & workspace).**  
+> Status: **Hotfix `v0.2.2` — menambah `@tauri-apps/api 2.13.0` & `@tauri-apps/plugin-dialog 2.9.0` (MIT/Apache-2.0, 0 vulnerabilities).**  
 > File ini wajib diperbarui setiap kali crate, paket npm, library C++, atau bridge eksternal ditambahkan.
 
 ## 1. Kebijakan Lisensi Inti Draften
@@ -16,6 +16,7 @@
 | **wgpu `24.0.5`** (optional feature `native-wgpu` di `dc-render`) | MIT / Apache-2.0 | Renderer GPU (Vulkan, Metal, DirectX 12) | Terkompilasi di Tahap 1C (`cargo check -p dc-render --features native-wgpu`). |
 | **Tauri v2** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Shell desktop & Android WebView | Scaffold & IPC selesai di Tahap 1C; build desktop `v0.2.0` sukses di CI Linux/Windows/macOS x64 & arm64. |
 | **tauri-plugin-dialog `2`** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Dialog file OS native (Open/Save `.drf`, Import/Export DXF/SVG/PDF/DWG) | Ditambahkan di hotfix `v0.2.1` (menghapus semua path hardcoded). |
+| **`@tauri-apps/api 2.13.0` & `@tauri-apps/plugin-dialog 2.9.0`** (`apps/desktop`) | MIT / Apache-2.0 | IPC `invoke`, event `listen`, & dialog `open`/`save` langsung via `window.__TAURI_INTERNALS__` | Ditambahkan di hotfix `v0.2.2` (`npm audit`: 0 vulnerabilities). |
 | **TypeScript `^5.7.2` / Vite `6.4.6`** (devDependencies `apps/desktop`) | Apache-2.0 / MIT | Build & UI shell Tahap 1B (tanpa runtime JS eksternal) | Aktif di Tahap 1B (`npm audit`: 0 vulnerabilities). |
 | **dc-render & dc-server** (internal workspace crates) | — | Ekstraksi RTE `f32` & bridge HTTP/JSON `std::net` lokal | Aktif di Tahap 1B; **0 dependensi crate eksternal baru**. |
 | **Open CASCADE Technology (OCCT)** | **LGPL-2.1 + OCCT Exception** | Kernel geometri B-Rep 3D (`native/occt-bridge` via `crates/dc-kernel-ffi`) | **Tahap 3A+ — wajib tautan dinamis (`.dll`/`.so`/`.dylib`), sertakan teks LGPL & instruksi relink.** Estimasi tambahan installer desktop ~45–110 MB per arsitektur (modul selektif). Android fase awal memakai fallback analitik/mesh murni Rust. Belum terpasang lokal. |

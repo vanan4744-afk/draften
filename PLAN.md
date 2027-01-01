@@ -510,5 +510,18 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
   - Screenshot nyata terverifikasi: `v021_light_iso_grid.png`, `v021_light_top_ortho.png`, `v021_dark_iso_grid.png`, `v021_dark_top_adaptive.png`, `v021_theme_settings_axes.png`, `v021_file_tab_clean.png`.
 - **Batasan jujur tersisa:** kompilasi biner desktop `src-tauri` dengan `tauri-plugin-dialog` belum dijalankan lokal (`libwebkit2gtk-4.1-dev` tidak terpasang di VM Linux) — verifikasi penuh Windows/Linux/macOS akan berjalan di GitHub Actions saat tag `v0.2.1` di-push. Belum diuji fisik di Windows Explorer / Finder / Android.
 
+### Hotfix `v0.2.2` (Fix Runtime Dialog & Event IPC WebView2) — 2027-01-01
+- **Akar masalah audit biner `Draften_0.2.1_x64-setup.exe`:**
+  - `api.ts` sebelumnya bergantung pada global `window.__TAURI__.dialog` & `window.__TAURI__.event`, namun `window.__TAURI_INTERNALS__.invoke` tidak otomatis menyediakan sub-objek plugin tersebut tanpa paket JS plugin Tauri v2, sehingga tombol dialog & listener drag-and-drop tidak aktif di Windows nyata.
+- **Perbaikan:**
+  - Memasang paket resmi **`@tauri-apps/api@2.13.0`** & **`@tauri-apps/plugin-dialog@2.9.0`** (MIT/Apache-2.0, `npm audit`: 0 vulnerabilities, tercatat di `LICENSES.md`).
+  - Memperbarui [api.ts](file:///home/antigravity/vanan4744-afk/-DraftCore/apps/desktop/src/api.ts) agar langsung memanggil `invoke` (`@tauri-apps/api/core`), `listen` (`@tauri-apps/api/event` → `plugin:event|listen`), serta `open`/`save` (`@tauri-apps/plugin-dialog` → `plugin:dialog|open` & `plugin:dialog|save`), dan menghapus `withGlobalTauri: true` dari `tauri.conf.json`.
+  - Menaikkan versi ke **`0.2.2`** di seluruh manifest (`Cargo.toml`, `package.json`, `src-tauri/Cargo.toml`, `tauri.conf.json`).
+- **Bukti uji:**
+  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets`: **35 passed, 0 failed** (termasuk `no_hardcoded_paths`).
+  - `npm --prefix apps/desktop run build`: lolos (`704 ms`, JS `138.57 kB`, CSS `16.28 kB`).
+  - Playwright E2E ketat **tanpa `window.__TAURI__`** (hanya `window.__TAURI_INTERNALS__` + `transformCallback`): **`V022_STRICT_TAURI_INTERNALS_E2E_PASSED`** — `plugin:dialog|save` ×4, `plugin:dialog|open` ×4, `plugin:event|listen` (`draften://file-dropped` → `load_drf` & `import_file`), `take_startup_notice`, **0 kebocoran fetch `/api/*`**.
+
 
 

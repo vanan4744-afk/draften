@@ -1,3 +1,6 @@
+import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
+import { listen as tauriListen } from '@tauri-apps/api/event';
+import { open as tauriDialogOpen, save as tauriDialogSave } from '@tauri-apps/plugin-dialog';
 import type {
   DisplayUnit,
   PaperOrientation,
@@ -6,51 +9,35 @@ import type {
   ServerState,
 } from './types';
 
-type TauriInvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-type TauriDialogOpenFn = (opts?: {
-  multiple?: boolean;
-  directory?: boolean;
-  filters?: Array<{ name: string; extensions: string[] }>;
-}) => Promise<string | string[] | null>;
-type TauriDialogSaveFn = (opts?: {
-  defaultPath?: string;
-  filters?: Array<{ name: string; extensions: string[] }>;
-}) => Promise<string | null>;
-type TauriListenFn = (
-  event: string,
-  handler: (event: { payload: string }) => void,
-) => Promise<() => void>;
-
-interface TauriGlobal {
-  core?: { invoke?: TauriInvokeFn };
-  dialog?: { open?: TauriDialogOpenFn; save?: TauriDialogSaveFn };
-  event?: { listen?: TauriListenFn };
-}
-
-function getTauriGlobal(): TauriGlobal | null {
+function getInternalsInvoke():
+  | ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>)
+  | null {
   const win = window as unknown as {
-    __TAURI__?: TauriGlobal;
-    __TAURI_INTERNALS__?: { invoke?: TauriInvokeFn };
+    __TAURI_INTERNALS__?: {
+      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
   };
-  if (win.__TAURI__?.core?.invoke) return win.__TAURI__;
-  if (win.__TAURI_INTERNALS__?.invoke) return { core: { invoke: win.__TAURI_INTERNALS__.invoke } };
-  return null;
-}
-
-function getTauriInvoke(): TauriInvokeFn | null {
-  return getTauriGlobal()?.core?.invoke ?? null;
+  return typeof win.__TAURI_INTERNALS__?.invoke === 'function'
+    ? win.__TAURI_INTERNALS__.invoke
+    : null;
 }
 
 export function isTauriRuntime(): boolean {
-  return getTauriInvoke() !== null;
+  return isTauri() || getInternalsInvoke() !== null;
+}
+
+async function callTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (isTauri() || getInternalsInvoke() !== null) {
+    return tauriInvoke<T>(cmd, args);
+  }
+  throw new Error(`Tauri runtime unavailable for command: ${cmd}`);
 }
 
 export async function openNativeFileDialog(
   filters: Array<{ name: string; extensions: string[] }>,
 ): Promise<string | null> {
-  const fn = getTauriGlobal()?.dialog?.open;
-  if (!fn) return null;
-  const picked = await fn({ multiple: false, directory: false, filters });
+  if (!isTauriRuntime()) return null;
+  const picked = await tauriDialogOpen({ multiple: false, directory: false, filters });
   if (typeof picked === 'string' && picked.trim().length > 0) return picked;
   return null;
 }
@@ -59,9 +46,8 @@ export async function saveNativeFileDialog(
   defaultPath: string,
   filters: Array<{ name: string; extensions: string[] }>,
 ): Promise<string | null> {
-  const fn = getTauriGlobal()?.dialog?.save;
-  if (!fn) return null;
-  const picked = await fn({ defaultPath, filters });
+  if (!isTauriRuntime()) return null;
+  const picked = await tauriDialogSave({ defaultPath, filters });
   if (typeof picked === 'string' && picked.trim().length > 0) return picked;
   return null;
 }
@@ -69,9 +55,8 @@ export async function saveNativeFileDialog(
 export async function listenNativeFileDrop(
   onDropPath: (path: string) => void,
 ): Promise<(() => void) | null> {
-  const listen = getTauriGlobal()?.event?.listen;
-  if (!listen) return null;
-  return listen('draften://file-dropped', (evt) => {
+  if (!isTauriRuntime()) return null;
+  return tauriListen<string>('draften://file-dropped', (evt) => {
     if (typeof evt.payload === 'string' && evt.payload.trim()) {
       onDropPath(evt.payload);
     }
@@ -120,9 +105,8 @@ async function invokeOrFetch<T>(
   url: string,
   init?: RequestInit,
 ): Promise<T> {
-  const invoke = getTauriInvoke();
-  if (invoke) {
-    return invoke<T>(tauriCmd, tauriArgs);
+  if (isTauriRuntime()) {
+    return callTauri<T>(tauriCmd, tauriArgs);
   }
   return requestJson<T>(url, init);
 }
@@ -142,10 +126,9 @@ async function execEnvelope(envelope: Record<string, unknown>): Promise<ServerSt
 
 export const draftenApi = {
   async health(): Promise<boolean> {
-    const invoke = getTauriInvoke();
-    if (invoke) {
+    if (isTauriRuntime()) {
       try {
-        const res = await invoke<{ ok?: boolean }>('health_check');
+        const res = await callTauri<{ ok?: boolean }>('health_check');
         return Boolean(res?.ok);
       } catch {
         return false;
@@ -280,10 +263,9 @@ export const draftenApi = {
   },
 
   async takeStartupNotice(): Promise<string | null> {
-    const invoke = getTauriInvoke();
-    if (!invoke) return null;
+    if (!isTauriRuntime()) return null;
     try {
-      return await invoke<string | null>('take_startup_notice');
+      return await callTauri<string | null>('take_startup_notice');
     } catch {
       return null;
     }
