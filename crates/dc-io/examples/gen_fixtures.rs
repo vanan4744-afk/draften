@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         zip.write_all(&checksums_bytes)?;
         zip.finish()?;
     }
-    fs::write(fixtures_dir.join("sample_v0.dcore"), v0_buf)?;
+    fs::write(fixtures_dir.join("sample_v0.drf"), v0_buf)?;
 
     // Fixture 2: Canonical v1 bundle (for permanent backwards-compatibility testing)
     let mut doc = Document::new("Fixture Canonical Drawing v1");
@@ -75,8 +75,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None,
     )?;
     let v1_bytes = encode_dcore(&doc, None)?;
-    fs::write(fixtures_dir.join("sample_v1.dcore"), v1_bytes)?;
+    fs::write(fixtures_dir.join("sample_v1.drf"), v1_bytes)?;
 
-    println!("Generated tests/fixtures/sample_v0.dcore and sample_v1.dcore");
+    println!("Generated tests/fixtures/sample_v0.drf and sample_v1.drf");
     Ok(())
 }

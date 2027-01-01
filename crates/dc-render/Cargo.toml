@@ -5,10 +5,15 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = []
+native-wgpu = ["dep:wgpu"]
+
 [dependencies]
 dc-math.workspace = true
 dc-doc.workspace = true
 serde.workspace = true
+wgpu = { version = "24", optional = true }
 
 [lints]
 workspace = true

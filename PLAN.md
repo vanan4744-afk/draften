@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 1B selesai & teruji lokal (Linux + Chromium Playwright) — Menunggu persetujuan pengguna untuk masuk Tahap 1C.**  
+> Status: **Tahap 1C selesai & teruji lokal (Linux + Chromium Playwright + dc-bench + corrupt fuzz) — Menunggu persetujuan pengguna untuk masuk Tahap 2.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
 
@@ -10,7 +10,7 @@
 
 Nama kerja aplikasi resmi diganti dari `DraftCore` menjadi **`Draften`** (2026-12-30) agar tidak bentrok dengan layanan komersial `https://draftcore.ai/`.
 
-> **Peringatan merek dagang (tetap berlaku):** Meskipun pencarian web awal (`"Draften" CAD trademark software`) tidak menemukan benturan langsung, tetap wajib mengecek merek dagang resmi (DJKI Indonesia, USPTO, EUIPO) sebelum rilis publik. Nama ekstensi file native tetap `.dcore` (terverifikasi di `AGENTS.md`).
+> **Peringatan merek dagang (tetap berlaku):** Meskipun pencarian web awal (`"Draften" CAD trademark software`) tidak menemukan benturan langsung, tetap wajib mengecek merek dagang resmi (DJKI Indonesia, USPTO, EUIPO) sebelum rilis publik. Nama ekstensi file native tetap `.drf` (terverifikasi di `AGENTS.md`).
 
 Alternatif cadangan sebelumnya yang terdokumentasi: **GarisInti**, **SkemaLab**, **Konstrak**, **VectorGrid**, **FormaCore**.
 
@@ -66,7 +66,7 @@ Catatan tema & aksesibilitas:
 │  • Undo/Redo Transaction Log & Macro Recorder                          │
 │  • Preview / Accept / Cancel Sandbox State                             │
 │  • Document Model (f64, satuan internal mm, Floating Origin)           │
-│  • Versioned Native File Format (.dcore) + Atomic Save + AutoSave      │
+│  • Versioned Native File Format (.drf) + Atomic Save + AutoSave      │
 │  • Strict File Validator & Limits (anti-bomb / corrupt-safe)           │
 │  • Plugin/Bridge Orchestrator (proses eksternal + sandbox izin)        │
 │  • AI Adapter Interface (opsional; OS Keychain; zero hardcode model)   │
@@ -100,7 +100,7 @@ Catatan tema & aksesibilitas:
 │   ├── dc-math/              # f64 primitif, FloatingOrigin, toleransi terpusat, konversi unit (mm internal)
 │   ├── dc-doc/               # Entitas 2D/3D, layer, blok, metadata (Jejak Alasan), skema versi & migrasi
 │   ├── dc-cmd/               # Unified Command Bus, Undo/Redo, transaksi, preview, macro log
-│   ├── dc-io/                # Format .dcore, atomic save, backup/autosave, parser aman (DXF/SVG/STL/dll.)
+│   ├── dc-io/                # Format .drf, atomic save, backup/autosave, parser aman (DXF/SVG/STL/dll.)
 │   ├── dc-render/            # Pipeline wgpu (RTE f32, instancing, picking, ViewCube, UCS triad)
 │   ├── dc-kernel-ffi/        # C ABI stub (tahap 1) -> Open CASCADE bridge (tahap 3+)
 │   ├── dc-bridge/            # Runner proses eksternal aman + timeout + sandbox plugin
@@ -115,7 +115,7 @@ Catatan tema & aksesibilitas:
 ├── scripts/
 │   └── fuzz/                 # Korpus file rusak & harness fuzzing parser
 └── tests/
-    └── fixtures/             # Contoh file .dcore v1, v2, ... untuk uji migrasi mundur permanen
+    └── fixtures/             # Contoh file .drf v1, v2, ... untuk uji migrasi mundur permanen
 ```
 
 ---
@@ -164,9 +164,9 @@ Hasil inspeksi environment devbox (Linux Ubuntu 24.04) pada 2026-12-30:
   - **Macro Recording**: serialisasi urutan perintah deterministik.
   - **Fondasi Kolaborasi**: log perintah bernomor urut siap disinkronkan di tahap 10.
 
-### 5.3 Format File Native `.dcore` (7C)
+### 5.3 Format File Native `.drf` (7C)
 - Wadah deterministik: folder ZIP/SQLite ringan atau berkas JSON terstruktur/bincode+checksum (diputuskan: **SQLite atau ZIP-bundle berisi `manifest.json` + `schema_version` + `document.json` / blob biner + `sha256`**, agar mudah diinspeksi, dimigrasi, dan menyimpan aset/point cloud tanpa memuat semua ke RAM).
-  - Untuk tahap 1A awal: format ZIP-bundle `.dcore` (`manifest.json` dengan `schema_version: 1`, `app_version`, `min_reader_version`, `units: "mm"`, `origin_offset`, `created_at`, plus `scene.json` dan `checksums.json`).
+  - Untuk tahap 1A awal: format ZIP-bundle `.drf` (`manifest.json` dengan `schema_version: 1`, `app_version`, `min_reader_version`, `units: "mm"`, `origin_offset`, `created_at`, plus `scene.json` dan `checksums.json`).
 - **Migrasi otomatis**: rantai fungsi `migrate_vN_to_vN1`. Contoh file setiap versi disimpan permanen di `tests/fixtures/`.
 - **Perlindungan versi lebih baru**: jika `file.schema_version > SUPPORTED_SCHEMA_VERSION`, buka read-only / tampilkan error jelas dan **tolak menimpa file diam-diam**.
 - **Atomic Save**: tulis ke file sementara di direktori yang sama (`.<nama>.<pid>.tmp`), lakukan `fsync`, verifikasi checksum, lalu `rename` atomik ke file target. Simpan backup (`.bak`) dan autosave berkala untuk pemulihan crash.
@@ -201,7 +201,7 @@ Perangkat acuan: CPU 4 core, RAM 16 GB, GPU terintegrasi, 1080p.
 - **AI (100% opsional, satu tab `AI` di ribbon):**
   - Antarmuka adapter tunggal `AiProviderAdapter`: DeepSeek, Google Gemini, Anthropic Claude, OpenAI GPT, dan model lokal (mis. Ollama/llama.cpp HTTP endpoint lokal).
   - **Nama model** diisi dari pengaturan pengguna — tidak ditanam (hardcoded) di kode.
-  - **API key** hanya disimpan di keychain sistem operasi (Windows Credential Manager, macOS Keychain, Linux Secret Service, Android Keystore) — tidak pernah masuk log atau file `.dcore`.
+  - **API key** hanya disimpan di keychain sistem operasi (Windows Credential Manager, macOS Keychain, Linux Secret Service, Android Keystore) — tidak pernah masuk log atau file `.drf`.
   - Tanpa AI terhubung, tombol AI menampilkan: **"Hubungkan AI untuk memakai fitur ini"**.
   - Dialog konfirmasi eksplisit sebelum mengirim foto/data/geometri ke internet; batas biaya/anggaran & estimasi token (tahap 9).
   - Output AI selalu lewat Command Bus dengan **pratinjau → terima / batal** dan bisa di-undo; skrip AI berjalan di sandbox.
@@ -214,12 +214,12 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
 
 | Fitur Usulan | Status di CAD Lain / Riset | Posisi Draften |
 |---|---|---|
-| **Jejak Alasan** (*Design Rationale*) | Sudah dibahas di riset ETO/knowledge modeling (Design Society, 2011) dan sebagian PLM/dimension style, tetapi jarang melekat langsung per dimensi dengan tautan standar ISO/SNI dan peringatan interaktif saat diubah. | Simpan metadata alasan, standar rujukan, dan status peringatan langsung di objek dimensi/parameter `.dcore`. |
+| **Jejak Alasan** (*Design Rationale*) | Sudah dibahas di riset ETO/knowledge modeling (Design Society, 2011) dan sebagian PLM/dimension style, tetapi jarang melekat langsung per dimensi dengan tautan standar ISO/SNI dan peringatan interaktif saat diubah. | Simpan metadata alasan, standar rujukan, dan status peringatan langsung di objek dimensi/parameter `.drf`. |
 | **Dampak Perubahan** (*Change Impact*) | Konsep analisis dampak desain umum di PLM/AEC/BIM & riset parametric modeling, tetapi umumnya terpisah antar tool (CAD vs drawing vs CAM vs biaya). | Grafik dependensi lintas dokumen lokal (parameter → fitur → drawing → estimasi biaya/toolpath) dalam satu panel pratinjau sebelum Apply. |
 | **Peta Kerapuhan** (*Fragility Map*) | Belum ditemukan sebagai nama standar di CAD arus utama; mirip masalah *topological naming* & analisis ketergantungan pohon fitur yang sudah dikenal (mis. FreeCAD/RazorCAD/riset akademik). | Heuristik risiko revisi pada pohon fitur (referensi tepi/muka volatil, constraint nyaris berlebih/kurang, toleransi sempit) yang ditandai warna pada tree & viewport. |
 | **Kembaran Bengkel** (*Shop-floor Twin*) | Sudah ada di tool komersial seperti **HCL DFMPro (Machining Insights)** dan pustaka pahat CAM (mis. Autodesk Fusion), yang mengecek aksesibilitas pahat, radius, setup, dan batas mesin. | Profil mesin, pahat, dan stok lokal milik pengguna (JSON offline) yang memberi umpan balik langsung saat menggambar. |
 | **Umpan Balik Lapangan** (*Closed-loop Metrology*) | Sudah ada di ranah industri (**Metrologic Group**, penelitian CMM-to-CNC closed-loop). | Versi ringan ramah bengkel kecil: impor pengukuran manual/CSV/foto + bandingan deviasi terhadap nominal & saran penyesuaian toleransi. |
-| **Cabang Desain** (*Design Branches*) | Sudah ada secara matang di **Onshape**, **SOLIDWORKS PDM**, **CrownCAD**, **BranchCAD**, dan **CadCraft** (berbasis object-key merge). | Cabang lokal ringan di atas Command Bus / log `.dcore` (tanpa wajib cloud), dengan perbandingan visual berdampingan & selective merge. |
+| **Cabang Desain** (*Design Branches*) | Sudah ada secara matang di **Onshape**, **SOLIDWORKS PDM**, **CrownCAD**, **BranchCAD**, dan **CadCraft** (berbasis object-key merge). | Cabang lokal ringan di atas Command Bus / log `.drf` (tanpa wajib cloud), dengan perbandingan visual berdampingan & selective merge. |
 | **Guru Kontekstual** (*Contextual Error Tutor*) | Sudah ada diagnostik error dasar & repair guide (mis. `OVERKILL`/constraint warning di AutoCAD/CAD parametrik), tetapi penjelasan sebab-akibat berbahasa awam & panduan perbaikan langsung di model masih terbatas. | Panel penjelasan error deterministik offline (opsional diperkaya AI) yang menyorot geometri penyebab + langkah perbaikan 1-klik lewat Command Bus. |
 
 ---
@@ -264,7 +264,7 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
 
 ## 10. Rencana Tahapan (1–10)
 
-- **Tahap 1A — Fondasi Inti (saat persetujuan diterima):** struktur workspace Rust/Tauri, `dc-math` (`f64`, floating origin, toleransi, unit mm), `dc-doc`, `dc-cmd` (Command Bus, undo/redo, preview, macro), `dc-io` (`.dcore` v1 + migrasi + atomic save + backup/autosave + fixture v1), CI build & test.
+- **Tahap 1A — Fondasi Inti (saat persetujuan diterima):** struktur workspace Rust/Tauri, `dc-math` (`f64`, floating origin, toleransi, unit mm), `dc-doc`, `dc-cmd` (Command Bus, undo/redo, preview, macro), `dc-io` (`.drf` v1 + migrasi + atomic save + backup/autosave + fixture v1), CI build & test.
 - **Tahap 1B — UI Shell & Alur 2D Awal:** jendela utama sesuai suasana gambar referensi, ribbon clean-room, mode Sederhana/Lengkap, tema Terang/Gelap/Kustom (warna terpisah), ikon berwarna (≤ 5 warna), pencarian perintah, ViewCube, UCS triad, command line, garis & lingkaran sederhana via `wgpu` + Command Bus.
 - **Tahap 1C — Distribusi Awal, Benchmark & Keamanan:** installer awal semua platform, `.github/workflows/release.yml` (draft + SHA-256 + keystore guide), `dc-bench` dasar (cold start, 50k garis, RAM), korpus file rusak & fuzzing awal.
 - **Tahap 2 — 2D Drafting Lengkap & IO 2D:** kurva, polyline, spline, hatch, snap, layer, blok, dimensi, anotasi, layout kertas A4–A0, cetak berskala, command line lengkap, DXF/PDF/SVG aman, bridge DWG opsional.
@@ -285,16 +285,16 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
 
 ### Tahap 1A — 2026-12-30
 - **Keputusan arsitektur:**
-  - Nama kerja diganti menjadi **Draften** (menghindari benturan `draftcore.ai`); ekstensi file native tetap `.dcore`.
+  - Nama kerja diganti menjadi **Draften** (menghindari benturan `draftcore.ai`); ekstensi file native tetap `.drf`.
   - Lint workspace dikunci ketat: `unsafe_code = "forbid"`, `clippy::unwrap_used = "deny"`, `clippy::expect_used = "deny"`, `clippy::panic = "deny"`.
-  - Format `.dcore` v1 memakai ZIP-bundle (`manifest.json`, `scene.json`, `checksums.json` SHA-256) dengan `SecurityLimits` + scanner kedalaman JSON sebelum `serde_json`.
+  - Format `.drf` v1 memakai ZIP-bundle (`manifest.json`, `scene.json`, `checksums.json` SHA-256) dengan `SecurityLimits` + scanner kedalaman JSON sebelum `serde_json`.
   - `CommandBus` memiliki state `Document` secara eksklusif; preview menggunakan `working_doc` terisolasi agar AI/edit berisiko bisa dibatalkan tanpa mengotori riwayat undo.
   - Bridge eksternal opsional disetujui pengguna (`LibreDWG`, `CalculiX`, `OpenFOAM`, `PrusaSlicer`/`CuraEngine`, `Blender`).
 - **Bukti uji (Linux Ubuntu 24.04, `rustc 1.100.0`):**
   - `cargo fmt --all` lolos.
   - `cargo clippy --workspace --all-targets -- -D warnings` lolos tanpa warning.
   - `cargo test --workspace --all-targets` lolos: **16 passed, 0 failed** (`dc-math`: 4, `dc-doc`: 2, `dc-cmd`: 4, `dc-io` unit: 5, `dc-io` fixtures integration: 1).
-  - Fixture permanen dibuat & diverifikasi: `tests/fixtures/sample_v0.dcore` (638 B), `tests/fixtures/sample_v1.dcore` (1.212 B).
+  - Fixture permanen dibuat & diverifikasi: `tests/fixtures/sample_v0.drf` (638 B), `tests/fixtures/sample_v1.drf` (1.212 B).
 - **Batasan tersisa:**
   - Hanya diuji di **Linux** (belum Windows/macOS/Android fisik).
   - Belum ada UI shell Tauri v2 / renderer `wgpu` (dijadwalkan di **Tahap 1B**).
@@ -325,5 +325,31 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
   - Belum diuji di Windows, macOS, atau perangkat Android fisik (baru simulasi viewport `390×844` di Chromium Linux).
   - Browser subagent sandbox sebelumnya memblokir `POST /api/execute` (`403`), sehingga uji mutasi penuh diverifikasi lewat Playwright lokal terhadap `dc-server` & proxy Vite nyata.
   - Repositori belum di-push ke GitHub sehingga `.github/workflows/ci.yml` belum berjalan di remote runner.
+
+### Tahap 1C — 2027-01-01
+- **Keputusan arsitektur:**
+  - Ekstensi file native resmi diganti dari `.dcore` → **`.drf`** (seluruh fixture `tests/fixtures/sample_v0.drf`, `sample_v1.drf`, `autosave.rs`, UI, & dokumen sudah disinkronkan).
+  - Polesan visual bersih: dock samping dirampingkan (`192px`/`218px`, gap `8px`) sehingga viewport grafik melebar `+74px` (`838px` pada `1280px`), ikon SVG lebih tajam (`stroke-width=1.6`, `geometricPrecision`), dan grid isometrik/ortografik lebih halus (`0.65px`/`0.9px`).
+  - Wrapper **Tauri v2** (`apps/desktop/src-tauri/`) dipisahkan sebagai standalone `[workspace]` & `exclude` dari root Cargo agar `cargo test` headless tidak gagal karena ketiadaan `webkit2gtk-4.1`.
+  - Modul `dc-render/src/gpu_surface.rs` menambahkan shader WGSL & layout `GpuLineVertex` + fitur opsional `native-wgpu` (`wgpu 24.0.5`).
+  - Menambahkan `.github/workflows/release.yml` (SHA-pinned, minimum permissions, gate tes wajib, matrix desktop + APK bersyarat secret, draft release + `SHA256SUMS.txt`) dan panduan `docs/RELEASE_AND_SECRETS.md`.
+- **Bukti uji:**
+  - `cargo fmt --all -- --check` — lolos.
+  - `cargo clippy --workspace --all-targets -- -D warnings` — **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets` — **22 passed, 0 failed** (termasuk `corrupt_corpus`: 12 skenario korpus + 1.000 iterasi mutasi fuzz tanpa panic).
+  - `cargo check -p dc-render --features native-wgpu` — lolos (`wgpu 24.0.5`).
+  - `cargo run --release -p dc-bench`:
+    - RSS inti kosong: **1.460 KB (~1,4 MB)** (target ≤ 500 MB).
+    - 50.000 garis 2D (UTM floating origin): insert `222,45 ms`, ekstraksi RTE `f64→f32` **p50 = `2,21 ms`**, **p95 = `4,76 ms`** (≤ `16,7 ms`!).
+    - 1.000 entitas p95 = `0,014 ms`; 5.000 entitas p95 = `0,140 ms`.
+    - 20× siklus simpan/buka `.drf`: `49.644 KB → 49.940 KB` (delta `+296 KB`).
+  - `npm run build` (`tsc --noEmit && vite build`) — lolos (524 ms).
+  - Playwright E2E Stage 1C — **`ALL_STAGE_1C_E2E_PASSED`** (`VIEWPORT_WIDTH_1280: 838`, 0 console/page/network error).
+  - GitHub Actions CI run sebelumnya (`3927e0f`): **`success`** (`https://github.com/vanan4744-afk/-DraftCore/actions/runs/53108771531`).
+- **Batasan tersisa (laporan jujur):**
+  - `libwebkit2gtk-4.1-dev` **belum terpasang** di devbox Linux ini, sehingga build biner desktop `tauri build` belum dijalankan lokal (dijalankan di runner Ubuntu/Windows/macOS via `release.yml`).
+  - `.github/workflows/release.yml` belum dipicu dari tag `v*` di GitHub.
+  - Perangkat Windows, macOS, dan Android fisik belum diuji; **FPS GPU display/vsync** & **cold start desktop** belum diukur di hardware asli (baru metrik CPU/RTE & RSS).
+
 
 

@@ -10,7 +10,7 @@
 
 | ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
 |---|---|---|---|---|
-| F-001 | Struktur monorepo Rust + Tauri v2 + TypeScript + CI build/test | 1A | sebagian | Workspace Rust (6 crate) + Vite/TS UI + `ci.yml` lokal lolos; Tauri v2 `src-tauri` di 1C & CI remote belum di-push |
+| F-001 | Struktur monorepo Rust + Tauri v2 + TypeScript + CI build/test | 1A | sebagian | Workspace Rust (7 crate) + Vite/TS + `src-tauri` scaffold + CI remote `success`; build desktop penuh butuh `webkit2gtk-4.1`/runner |
 | F-002 | Kernel matematika & koordinat double precision (`f64`) | 1A | teruji | `dc-math` unit test lulus (Linux) |
 | F-003 | Floating origin / origin offset (RTE `f32` hanya untuk GPU) | 1A | teruji | Uji UTM jutaan meter lulus di `dc-math` & `dc-render` |
 | F-004 | Satuan internal tunggal (`mm`) + konversi tampilan (`mm/cm/m/in/ft`) | 1A | teruji | `dc-math::units` & switch UI `mm↔cm` lulus |
@@ -20,23 +20,23 @@
 | F-008 | Undo/Redo berbasis transaksi (dibatasi ruang penyimpanan) | 1A | teruji | Uji 1.200 langkah, grouped tx & tombol UI lulus |
 | F-009 | Mode transaksi Pratinjau → Terima / Batal | 1A | teruji | Unit test + uji UI Preview Cancel lulus |
 | F-010 | Rekaman & pemutaran macro berbasis Command Bus | 1A | teruji | Record, JSON round-trip & replay 1 undo lulus |
-| F-011 | Format native `.dcore` berversi + migrasi otomatis + fixture uji | 1A | teruji | `sample_v0.dcore` & `sample_v1.dcore`, migrasi `v0→v1` lewat UI lulus |
-| F-012 | Atomic save (temp + fsync + checksum + rename), backup, & autosave/recovery | 1A | teruji | `.bak`, SHA-256, & save lewat UI lulus |
-| F-013 | Jendela utama default sesuai suasana gambar referensi (clean-room) | 1B | teruji | Verified via `stage1b_light_full.png` (header gelap, kanvas krem, ribbon) |
-| F-014 | Mode UI ganda: **Sederhana** (2D ringan) & **Lengkap** (profesional) | 1B | teruji | Verified via `stage1b_simple_2d.png` vs `stage1b_light_full.png` (`.dcore` sama) |
-| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | teruji | Preset Terang/Gelap/Kustom + ekspor/impor JSON teruji (`stage1b_dark_full.png`, `stage1b_custom_mono.png`) |
-| F-016 | Ikon orisinal berwarna selektif (2–4 per panel, maks 5 warna semantik) | 1B | teruji | SVG orisinal di `src/icons.ts`; toggle warna/monokrom teruji |
+| F-011 | Format native `.drf` berversi + migrasi otomatis + fixture uji | 1A | teruji | Rename ke `.drf` selesai; `sample_v0.drf` & `sample_v1.drf` teruji lewat UI |
+| F-012 | Atomic save (temp + fsync + checksum + rename), backup, & autosave/recovery | 1A | teruji | `.bak`, SHA-256, & save `.drf` lewat UI lulus |
+| F-013 | Jendela utama default sesuai suasana gambar referensi (clean-room) | 1B | teruji | Polesan 1C: dock ramping (viewport `838px`/1280), ikon tajam, grid halus (`stage1c_light_full_polished.png`) |
+| F-014 | Mode UI ganda: **Sederhana** (2D ringan) & **Lengkap** (profesional) | 1B | teruji | Verified via `stage1b_simple_2d.png` & regresi 1C (`.drf` sama) |
+| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | teruji | Preset Terang/Gelap/Kustom + ekspor/impor JSON teruji (`stage1c_dark_polished.png`) |
+| F-016 | Ikon orisinal berwarna selektif (2–4 per panel, maks 5 warna semantik) | 1B | teruji | SVG orisinal `stroke-width=1.6` + `geometricPrecision`; toggle warna/monokrom teruji |
 | F-017 | Pencarian perintah (Search Command), command line, & shortcut kustom | 1B | teruji | Pencarian dwibahasa ID/EN (`Ctrl+K`), command line, & shortcut `localStorage` |
 | F-018 | Bahasa Indonesia & English (i18n JSON) | 1B | teruji | Switch runtime ID↔EN lolos di Playwright |
-| F-019 | ViewCube (TOP/FRONT/RIGHT) & triad koordinat X/Y/Z di viewport `wgpu` | 1B | sebagian | ViewCube klikabel & triad dinamis di Canvas 2D memakai buffer RTE `f32` Rust `dc-render`; surface `wgpu` native di Tahap 1C |
-| F-020 | Primitif uji alur end-to-end: garis & lingkaran via Command Bus | 1B | teruji | Line/Circle + Undo/Redo + Unit + Preview + Save/Load `.dcore` lolos E2E |
+| F-019 | ViewCube (TOP/FRONT/RIGHT) & triad koordinat X/Y/Z di viewport `wgpu` | 1B | sebagian | ViewCube/triad teruji di Canvas 2D + `gpu_surface.rs` & `wgpu 24.0.5` lolos `cargo check --features native-wgpu`; surface window GPU fisik belum diuji |
+| F-020 | Primitif uji alur end-to-end: garis & lingkaran via Command Bus | 1B | teruji | Line/Circle + Undo/Redo + Unit + Preview + Save/Load `.drf` lolos E2E |
 | F-021 | Dukungan dasar sentuh & stylus (Android layout responsif) | 1B | sebagian | Pointer Events pinch/pan + layout 390px `MOBILE_OVERFLOW: False` teruji; perangkat Android fisik belum diuji |
 | F-022 | Tutorial interaktif dasar | 1B | teruji | Dialog panduan 4 langkah offline lolos |
-| F-023 | Installer awal Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), Android (`.apk`) | 1C | belum | Unsigned desktop bila tanpa sertifikat; APK wajib keystore |
-| F-024 | Prompt installer ("Pasang atau tidak?"), shortcut, & uninstall standar OS | 1C | belum | Mengikuti konvensi tiap OS |
-| F-025 | Workflow `.github/workflows/release.yml` (gate tes, draft release, SHA-256, pinned actions) | 1C | belum | Repo `PUBLIC` terverifikasi |
-| F-026 | Benchmark otomatis dasar: cold start ≤ 3 dtk, 50k garis 60 fps, RAM kosong ≤ 500 MB | 1C | belum | `dc-bench` |
-| F-027 | Uji file rusak & fuzzing parser `.dcore` + pembatas memori/kedalaman | 1C | belum | Anti-panic / no crash |
+| F-023 | Installer awal Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), Android (`.apk`) | 1C | sebagian | Config Tauri v2 (`tauri.conf.json` + `.drf` assoc) & `release.yml` siap; artefak belum dibuild/diuji di runner & OS asli |
+| F-024 | Prompt installer ("Pasang atau tidak?"), shortcut, & uninstall standar OS | 1C | sebagian | Konfigurasi NSIS/DEB/DMG ditambahkan; verifikasi UI installer fisik menunggu rilis pertama |
+| F-025 | Workflow `.github/workflows/release.yml` (gate tes, draft release, SHA-256, pinned actions) | 1C | sebagian | Ditulis lengkap (SHA-pinned, minimum permissions, draft + `SHA256SUMS.txt` + `docs/RELEASE_AND_SECRETS.md`); belum dijalankan dari tag `v*` |
+| F-026 | Benchmark otomatis dasar: cold start ≤ 3 dtk, 50k garis 60 fps, RAM kosong ≤ 500 MB | 1C | sebagian | `dc-bench` CPU lulus (50k garis p95 `4.76 ms` ≤ `16.7 ms`, RSS kosong `1.46 MB`, 20× `.drf` `+296 KB`); FPS GPU display & cold start desktop belum diukur |
+| F-027 | Uji file rusak & fuzzing parser `.drf` + pembatas memori/kedalaman | 1C | teruji | `corrupt_corpus.rs`: 12 skenario korpus + fuzzer mutasi 1.000 iterasi (0 panic) |
 
 ---
 
@@ -174,7 +174,7 @@
 |---|---|---|---|---|
 | F-801 | Tab tunggal `AI` di ribbon; seluruh fungsi CAD berjalan normal tanpa AI | 9 | belum | Tampil pesan "Hubungkan AI untuk memakai fitur ini" |
 | F-802 | Antarmuka adapter tunggal: DeepSeek, Google Gemini, Anthropic Claude, OpenAI GPT, & model lokal offline | 9 | belum | Nama model dari Settings (no hardcode) |
-| F-803 | Penyimpanan API key di keychain OS (zero log, zero simpan di `.dcore`) | 9 | belum | Wajib |
+| F-803 | Penyimpanan API key di keychain OS (zero log, zero simpan di `.drf`) | 9 | belum | Wajib |
 | F-804 | Persetujuan privasi eksplisit sebelum data/foto dikirim ke internet | 9 | belum | Wajib |
 | F-805 | Perkiraan biaya pemakaian API & batas anggaran pengguna | 9 | belum | Bagian 8B |
 | F-806 | Foto ke CAD (kamera/unggah → deteksi benda, minta ukuran acuan & sudut lain, tandai ukuran perkiraan) | 9 | belum | Output parametrik + pratinjau |
@@ -199,7 +199,7 @@
 | F-906 | Impor kebiasaan shortcut & alias perintah pengguna CAD lain | 10 | belum | Tanpa meniru tampilan |
 | F-907 | Toolbar kustom, dukungan multi-monitor, & SpaceMouse (3Dconnexion/HID) | 10 | belum | Bagian 8B |
 | F-908 | Aksesibilitas (navigasi keyboard penuh, kontras tinggi, screen reader labels) | 10 | belum | Bagian 8B |
-| F-909 | Enkripsi file `.dcore` (opsional), mode privasi tanpa internet, & crash report opt-out | 10 | belum | Bagian 8B |
+| F-909 | Enkripsi file `.drf` (opsional), mode privasi tanpa internet, & crash report opt-out | 10 | belum | Bagian 8B |
 | F-910 | Update otomatis bertanda tangan digital (cadangan, rollback, tunda/matikan, ringkasan AI opsional) | 10 | belum | Ambil dari GitHub Releases resmi |
 | F-911 | Verifikasi akhir seluruh benchmark 7D (desktop & perangkat Android nyata) | 10 | belum | Target tidak boleh diturunkan tanpa izin |
 
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (akhir Tahap 1B): **19 / 136 fitur** berstatus `teruji`, **3 / 136** `sebagian` (`F-001`, `F-019`, `F-021`), **114 / 136** `belum` — menunggu persetujuan masuk **Tahap 1C**.*
+*Ringkasan progres saat ini (akhir Tahap 1C): **20 / 136 fitur** berstatus `teruji`, **7 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`), **109 / 136** `belum` — menunggu persetujuan masuk **Tahap 2**.*

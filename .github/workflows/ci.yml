@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust-core:
-    name: Rust Core Build, Lint & Test
+    name: Rust Core Build, Lint, Fuzz & Bench Smoke
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,5 +28,30 @@ jobs:
       - name: Run Clippy with strict lints
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run unit and integration tests
+      - name: Run unit, fixture, and corrupt-corpus fuzz tests
         run: cargo test --workspace --all-targets
+
+      - name: Run dc-bench smoke check
+        run: cargo run --release -p dc-bench -- --smoke
+
+  ui-build:
+    name: TypeScript & Vite UI Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Type-check and build UI bundle
+        working-directory: apps/desktop
+        run: npm run build

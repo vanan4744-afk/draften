@@ -9,7 +9,7 @@ fn committed_v0_and_v1_fixtures_load_and_migrate_cleanly() -> Result<(), Box<dyn
     let fixtures_dir = manifest_dir.join("../../tests/fixtures");
 
     let v0 = load_dcore(
-        &fixtures_dir.join("sample_v0.dcore"),
+        &fixtures_dir.join("sample_v0.drf"),
         SecurityLimits::default(),
     )?;
     assert_eq!(v0.migrated_from_version, Some(0));
@@ -18,7 +18,7 @@ fn committed_v0_and_v1_fixtures_load_and_migrate_cleanly() -> Result<(), Box<dyn
     assert_eq!(v0.document.layer_count(), 1);
 
     let v1 = load_dcore(
-        &fixtures_dir.join("sample_v1.dcore"),
+        &fixtures_dir.join("sample_v1.drf"),
         SecurityLimits::default(),
     )?;
     assert_eq!(v1.migrated_from_version, None);

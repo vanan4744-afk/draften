@@ -1,6 +1,6 @@
 [package]
 name = "dc-io"
-description = "Versioned .dcore format, automatic migrations, atomic save, backup/autosave, and strict input validation for Draften"
+description = "Versioned .drf format, automatic migrations, atomic save, backup/autosave, and strict input validation for Draften"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

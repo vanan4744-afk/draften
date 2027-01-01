@@ -7,7 +7,9 @@ members = [
     "crates/dc-io",
     "crates/dc-render",
     "crates/dc-server",
+    "crates/dc-bench",
 ]
+exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

@@ -17,7 +17,7 @@ pub enum LimitError {
     TooManyEntities { actual: usize, max: usize },
 }
 
-/// Configurable hard bounds enforced when reading `.dcore` files.
+/// Configurable hard bounds enforced when reading `.drf` files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecurityLimits {
     pub max_archive_bytes: u64,

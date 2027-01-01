@@ -1,0 +1,24 @@
+[package]
+name = "draften-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Tauri v2 desktop & Android shell wrapping Draften's Rust CommandBus core"
+
+[workspace]
+
+[lib]
+name = "draften_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dc-math = { path = "../../../crates/dc-math" }
+dc-doc = { path = "../../../crates/dc-doc" }
+dc-cmd = { path = "../../../crates/dc-cmd" }
+dc-io = { path = "../../../crates/dc-io" }
+dc-render = { path = "../../../crates/dc-render" }

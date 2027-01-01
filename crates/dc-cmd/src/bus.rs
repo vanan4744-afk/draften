@@ -117,7 +117,7 @@ impl CommandBus {
         &self.document
     }
 
-    /// Replace the document completely (e.g. after loading a `.dcore` file), resetting history.
+    /// Replace the document completely (e.g. after loading a `.drf` file), resetting history.
     pub fn replace_document(&mut self, document: Document) {
         self.document = document;
         self.undo_stack.clear();

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-/// Current native `.dcore` schema version produced by this build.
+/// Current native `.drf` schema version produced by this build.
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
 /// Oldest schema version this reader guarantees compatibility with (via migrations).

@@ -13,8 +13,8 @@
 | Komponen | Lisensi (Target/Umum) | Penggunaan | Status / Catatan Risiko |
 |---|---|---|---|
 | **Rust Cargo crates (Tahap 1A)** — `serde 1.0.230`, `serde_json 1.0.157`, `thiserror 2.0.27`, `uuid 1.30.0`, `sha2 0.10.9`, `zip 2.6.1`, `chrono 0.4.46`, `tempfile 3.27.0` | MIT / Apache-2.0 (`zip`: MIT) | Inti dokumen, Command Bus, atomic save, checksum | Aktif & terkompilasi di Tahap 1A (verifikasi otomatis lanjutan via `cargo-deny` di CI Tahap 1C). |
-| **wgpu** | MIT / Apache-2.0 | Renderer GPU (Vulkan, Metal, DirectX 12) | Direncanakan (Tahap 1C). |
-| **Tauri v2** | MIT / Apache-2.0 | Shell desktop & Android WebView | Direncanakan (Tahap 1C). Perhatikan dependensi sistem OS (WebView2/WebKitGTK). |
+| **wgpu `24.0.5`** (optional feature `native-wgpu` di `dc-render`) | MIT / Apache-2.0 | Renderer GPU (Vulkan, Metal, DirectX 12) | Terkompilasi di Tahap 1C (`cargo check -p dc-render --features native-wgpu`). |
+| **Tauri v2** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Shell desktop & Android WebView | Scaffold & IPC selesai di Tahap 1C; build Linux lokal butuh `libwebkit2gtk-4.1-dev`. |
 | **TypeScript `^5.7.2` / Vite `6.4.6`** (devDependencies `apps/desktop`) | Apache-2.0 / MIT | Build & UI shell Tahap 1B (tanpa runtime JS eksternal) | Aktif di Tahap 1B (`npm audit`: 0 vulnerabilities). |
 | **dc-render & dc-server** (internal workspace crates) | — | Ekstraksi RTE `f32` & bridge HTTP/JSON `std::net` lokal | Aktif di Tahap 1B; **0 dependensi crate eksternal baru**. |
 | **Open CASCADE Technology (OCCT)** | **LGPL-2.1 + OCCT Exception** | Kernel geometri B-Rep 3D (`native/occt-bridge`) | **Tahap 3 — perlu verifikasi penautan dinamis & kepatuhan notice LGPL.** Belum terpasang lokal. |

@@ -287,10 +287,12 @@ export class DraftingViewport {
     const majorEvery = 5;
     const extent = 200;
 
-    // Minor lines
+    // Minor lines (ultra-fine drafting paper feel)
+    ctx.save();
     ctx.beginPath();
     ctx.strokeStyle = this.tokens.gridMinor;
-    ctx.lineWidth = 0.85;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 0.65;
     for (let i = -extent; i <= extent; i += minorStep) {
       if (i % (minorStep * majorEvery) === 0) continue;
       const [x1, y1] = this.project(i, -extent, 0);
@@ -308,7 +310,8 @@ export class DraftingViewport {
     // Major lines
     ctx.beginPath();
     ctx.strokeStyle = this.tokens.gridMajor;
-    ctx.lineWidth = 1.1;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 0.9;
     for (let i = -extent; i <= extent; i += minorStep * majorEvery) {
       const [x1, y1] = this.project(i, -extent, 0);
       const [x2, y2] = this.project(i, extent, 0);
@@ -321,6 +324,7 @@ export class DraftingViewport {
       ctx.lineTo(x4, y4);
     }
     ctx.stroke();
+    ctx.restore();
   }
 
   private drawPlaneAxes(ctx: CanvasRenderingContext2D): void {

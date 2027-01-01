@@ -3,6 +3,10 @@
 //!
 //! No raw world-to-`f32` casts occur anywhere in this crate.
 
+pub mod gpu_surface;
+
+pub use gpu_surface::{build_line_vertices, GpuAdapterSummary, GpuLineVertex, LINE_SHADER_WGSL};
+
 use dc_doc::{ColorRgba, Document, EntityId, EntityKind};
 use dc_math::{Point3, Vec3};
 use serde::{Deserialize, Serialize};
@@ -254,5 +258,27 @@ mod tests {
             assert!((u.length() - 1.0).abs() < 1e-9);
             assert!((f.length() - 1.0).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn build_line_vertices_emits_two_vertices_per_segment() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut doc = Document::new("Verts");
+        let layer = doc.active_layer_id;
+        doc.insert_entity_raw(
+            EntityId::new(),
+            layer,
+            EntityKind::Line2D {
+                start: Point2::new(0.0, 0.0)?,
+                end: Point2::new(10.0, 20.0)?,
+            },
+            None,
+        )?;
+        let scene = extract_scene(&doc, 12);
+        let verts = build_line_vertices(&scene);
+        assert_eq!(verts.len(), 2);
+        assert_eq!(verts[1].position, [10.0, 20.0, 0.0]);
+        assert!(LINE_SHADER_WGSL.contains("vs_main"));
+        Ok(())
     }
 }

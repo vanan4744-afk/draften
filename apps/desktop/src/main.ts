@@ -37,9 +37,9 @@ const STORAGE_THEME_KEY = 'draften.theme.v1';
 const STORAGE_SHORTCUTS_KEY = 'draften.shortcuts.v1';
 const STORAGE_ICONS_KEY = 'draften.icons.color.v1';
 const STORAGE_LOCALE_KEY = 'draften.locale.v1';
-const DEFAULT_SAVE_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/target/draften_session.dcore';
-const FIXTURE_V0_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/tests/fixtures/sample_v0.dcore';
-const FIXTURE_V1_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/tests/fixtures/sample_v1.dcore';
+const DEFAULT_SAVE_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/target/draften_session.drf';
+const FIXTURE_V0_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/tests/fixtures/sample_v0.drf';
+const FIXTURE_V1_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/tests/fixtures/sample_v1.drf';
 
 class DraftenApp {
   private readonly root: HTMLElement;
@@ -386,7 +386,7 @@ class DraftenApp {
       { label: `${t.workspaceLabel}: ${t.modeFull}`, kw: 'full lengkap 3d mode', key: '3D', run: () => this.setMode('full') },
       { label: `${t.tools.theme}: ${t.themeLight}`, kw: 'light terang theme tema', key: '', run: () => this.applyPresetTheme('light') },
       { label: `${t.tools.theme}: ${t.themeDark}`, kw: 'dark gelap theme tema', key: '', run: () => this.applyPresetTheme('dark') },
-      { label: t.tools.save, kw: 'save simpan dcore', key: '', run: () => void this.saveFile() },
+      { label: t.tools.save, kw: 'save simpan drf', key: '', run: () => void this.saveFile() },
       { label: t.settings, kw: 'settings pengaturan color warna theme tema', key: '', run: () => this.openSettings() },
       { label: t.tutorial, kw: 'tutorial guide panduan help bantuan', key: '?', run: () => this.openTutorial() },
     ];
@@ -1267,7 +1267,7 @@ class DraftenApp {
       );
       this.selectedEntityId = null;
       this.applyServerState(next);
-      this.logMessage('New .dcore document initialized.');
+      this.logMessage('New .drf document initialized.');
     } catch (err) {
       this.logMessage(String(err));
     }

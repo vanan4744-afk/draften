@@ -26,7 +26,7 @@ Setiap agen dan sesi pengembangan **wajib** mematuhi seluruh aturan berikut tanp
 2. **Satu Satuan Internal:** milimeter (`mm`). Tampilan bebas dikonversi (`mm/cm/m/in/ft`) tanpa memodifikasi geometri.
 3. **Toleransi Terpusat:** semua konstanta toleransi didefinisikan hanya di `crates/dc-math/src/tolerance.rs`.
 4. **Unified Command Bus:** **semua** mutasi dokumen (UI, CLI, macro, skrip Python, plugin, AI) wajib lewat `CommandBus::execute`. Tidak boleh ada jalan pintas.
-5. **Format Native `.dcore`:** selalu berversi, migrasi otomatis dari versi lama, simpan contoh file setiap versi di `tests/fixtures/`, tolak menimpa versi lebih baru, dan wajib **atomic save** + backup/autosave.
+5. **Format Native `.drf`:** selalu berversi, migrasi otomatis dari versi lama, simpan contoh file setiap versi di `tests/fixtures/`, tolak menimpa versi lebih baru, dan wajib **atomic save** + backup/autosave.
 6. **Keamanan File:** semua file luar & plugin dianggap tidak tepercaya. Dilarang `unwrap()`/`panic!` pada parser input luar. Wajib validasi batas ukuran, kedalaman, memori, dan waktu; SVG bebas skrip/resource luar.
 
 ## 5. Orisinalitas, Lisensi & Biaya Gratis
@@ -39,7 +39,7 @@ Setiap agen dan sesi pengembangan **wajib** mematuhi seluruh aturan berikut tanp
 - Seluruh fungsi CAD inti harus tetap berjalan 100% tanpa AI.
 - AI hanya satu tab (`AI`) di ribbon. Tanpa key/koneksi, tampilkan `"Hubungkan AI untuk memakai fitur ini"`.
 - Nama model tidak boleh di-hardcode; diambil dari pengaturan.
-- API key hanya disimpan di keychain OS — **tidak pernah** ditulis ke log, source code, atau file proyek `.dcore`.
+- API key hanya disimpan di keychain OS — **tidak pernah** ditulis ke log, source code, atau file proyek `.drf`.
 - Selalu minta persetujuan pengguna sebelum mengirim data/foto ke internet, selalu tampilkan pratinjau sebelum mengubah model, dan semua aksi AI harus bisa di-undo lewat Command Bus.
 
 ## 7. Standar UI & Ikon

@@ -1,4 +1,4 @@
-//! Draften versioned native file I/O (`.dcore`), migrations, atomic save, and security guards.
+//! Draften versioned native file I/O (`.drf`), migrations, atomic save, and security guards.
 
 pub mod autosave;
 pub mod format;
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn atomic_save_roundtrip_and_backup_work() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
-        let path = dir.path().join("project.dcore");
+        let path = dir.path().join("project.drf");
         let doc = sample_doc()?;
 
         save_dcore_atomic(&doc, &path)?;
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn refuses_to_overwrite_newer_schema_version() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempdir()?;
-        let path = dir.path().join("future.dcore");
+        let path = dir.path().join("future.drf");
         let doc = sample_doc()?;
 
         let future_bytes = encode_dcore(&doc, Some(CURRENT_SCHEMA_VERSION + 5))?;

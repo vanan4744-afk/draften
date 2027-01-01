@@ -1,4 +1,4 @@
-//! Versioned `.dcore` ZIP-bundle format, automatic migrations, checksum verification,
+//! Versioned `.drf` ZIP-bundle format, automatic migrations, checksum verification,
 //! future-version overwrite guard, and atomic save with `.bak` backup.
 
 use crate::limits::{check_json_depth, LimitError, SecurityLimits};
@@ -88,7 +88,7 @@ pub struct Checksums {
     pub sha256: BTreeMap<String, String>,
 }
 
-/// Result of opening a `.dcore` file.
+/// Result of opening a `.drf` file.
 #[derive(Debug, Clone)]
 pub struct LoadedDocument {
     pub document: Document,
@@ -173,7 +173,7 @@ pub fn migrate_scene_bytes(
     Err(IoError::UnsupportedSchemaVersion(from_version))
 }
 
-/// Encode a `Document` into a `.dcore` ZIP byte buffer with SHA-256 checksums.
+/// Encode a `Document` into a `.drf` ZIP byte buffer with SHA-256 checksums.
 pub fn encode_dcore(
     doc: &Document,
     schema_version_override: Option<u32>,
@@ -247,7 +247,7 @@ fn read_bounded_entry<R: Read + Seek>(
     Ok(bytes)
 }
 
-/// Safely decode and verify a `.dcore` ZIP archive from any reader.
+/// Safely decode and verify a `.drf` ZIP archive from any reader.
 pub fn load_dcore_from_bytes(
     bytes: &[u8],
     limits: SecurityLimits,
@@ -324,7 +324,7 @@ fn verify_checksum(entry: &str, bytes: &[u8], checksums: &Checksums) -> Result<(
     Ok(())
 }
 
-/// Peek only the `schema_version` of an existing `.dcore` file on disk.
+/// Peek only the `schema_version` of an existing `.drf` file on disk.
 fn peek_schema_version(path: &Path, limits: SecurityLimits) -> Result<Option<u32>, IoError> {
     if !path.exists() {
         return Ok(None);
@@ -346,7 +346,7 @@ fn peek_schema_version(path: &Path, limits: SecurityLimits) -> Result<Option<u32
     Ok(Some(manifest.schema_version))
 }
 
-/// Load a `.dcore` file from disk with full security limits and checksum verification.
+/// Load a `.drf` file from disk with full security limits and checksum verification.
 pub fn load_dcore(path: &Path, limits: SecurityLimits) -> Result<LoadedDocument, IoError> {
     let meta = fs::metadata(path)?;
     if meta.len() > limits.max_archive_bytes {
@@ -363,7 +363,7 @@ pub fn load_dcore(path: &Path, limits: SecurityLimits) -> Result<LoadedDocument,
     load_dcore_from_bytes(&buf, limits)
 }
 
-/// Returns the `.bak` sibling backup path for a `.dcore` file.
+/// Returns the `.bak` sibling backup path for a `.drf` file.
 pub fn backup_path_for(target: &Path) -> PathBuf {
     let mut os = target.as_os_str().to_os_string();
     os.push(".bak");
@@ -372,7 +372,7 @@ pub fn backup_path_for(target: &Path) -> PathBuf {
 
 /// Atomically save `doc` to `target`:
 /// 1. Refuse overwriting if an existing file has a newer `schema_version`.
-/// 2. Encode `.dcore` bundle with SHA-256 checksums.
+/// 2. Encode `.drf` bundle with SHA-256 checksums.
 /// 3. Write to a temporary file inside the **same directory**, flush, and `sync_all()`.
 /// 4. If `target` exists, copy it to `<target>.bak`.
 /// 5. Atomically rename/persist the temp file over `target`.

@@ -1,0 +1,19 @@
+[package]
+name = "dc-bench"
+description = "Baseline CPU/memory/IO benchmark runner for Draften §7D targets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dc-math.workspace = true
+dc-doc.workspace = true
+dc-cmd = { path = "../dc-cmd" }
+dc-io = { path = "../dc-io" }
+dc-render = { path = "../dc-render" }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

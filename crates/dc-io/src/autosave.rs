@@ -1,4 +1,4 @@
-//! Autosave and crash-recovery helpers backed by atomic `.dcore` snapshots.
+//! Autosave and crash-recovery helpers backed by atomic `.drf` snapshots.
 
 use crate::format::{load_dcore, save_dcore_atomic, IoError, LoadedDocument};
 use crate::limits::SecurityLimits;
@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const AUTOSAVE_PREFIX: &str = "autosave_";
-const AUTOSAVE_EXT: &str = "dcore";
+const AUTOSAVE_EXT: &str = "drf";
 
 /// Write an atomic autosave snapshot into `recovery_dir`.
 pub fn write_autosave(

@@ -72,5 +72,5 @@ export const ICON_PATHS: Record<string, string> = {
 
 export function renderIcon(name: keyof typeof ICON_PATHS, role: IconRole = 'mono', size = 20): string {
   const path = ICON_PATHS[name] ?? '';
-  return `<svg class="dc-icon dc-icon-${role}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  return `<svg class="dc-icon dc-icon-${role}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision" aria-hidden="true">${path}</svg>`;
 }

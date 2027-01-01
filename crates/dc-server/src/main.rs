@@ -1,5 +1,5 @@
 //! Zero-extra-dependency HTTP/JSON bridge wrapping Draften's real `CommandBus`,
-//! `dc-io` atomic `.dcore` storage, and `dc-render` RTE `f32` vertex extractor.
+//! `dc-io` atomic `.drf` storage, and `dc-render` RTE `f32` vertex extractor.
 
 use dc_cmd::{CommandBus, CommandEnvelope, CommandSource};
 use dc_doc::Document;
