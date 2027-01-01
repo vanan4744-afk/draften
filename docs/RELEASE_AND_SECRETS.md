@@ -36,9 +36,10 @@ Jika secret Android belum diisi, job `build-android` akan dilewati secara bersih
 
 ## 4. Memicu Rilis Draft (`v0.2.0`)
 1. Pastikan seluruh tes di `ci.yml` hijau.
-2. **Catatan jujur kesiapan installer `v0.2.0` (sebelum tag pertama didorong):**
-   - `apps/desktop/src-tauri/icons/` belum berisi ikon `.png`/`.ico`/`.icns` — perlu dibuat dari logo SVG/PNG orisinal Draften (`npx @tauri-apps/cli@2 icon <logo.png>`) sebelum `tauri build` berjalan mulus di Linux/Windows/macOS.
-   - `apps/desktop/src/api.ts` saat ini memanggil endpoint HTTP `/api/*` milik `dc-server`, sedangkan `apps/desktop/src-tauri/src/lib.rs` mengekspor handler `#[tauri::command]` IPC. Sebelum installer `v0.2.0` dianggap siap pakai oleh pengguna akhir, hubungkan `api.ts` ke `invoke(...)` Tauri (atau embed `dc-server` lokal di `src-tauri`).
+2. **Status kesiapan installer `v0.2.0` (sudah dirapikan):**
+   - `apps/desktop/src-tauri/icons/` sudah berisi ikon orisinal **Draften** lengkap (`icon.svg`, `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico` multi-resolusi, `icon.icns` macOS) dan terdaftar di `tauri.conf.json`.
+   - `apps/desktop/src-tauri/src/lib.rs` mengekspor seluruh 15 perintah `#[tauri::command]` IPC dengan bentuk respons identik `dc-server`, dan `apps/desktop/src/api.ts` otomatis memakai `window.__TAURI__.core.invoke` saat berjalan di dalam Tauri (`withGlobalTauri: true`) sambil mempertahankan fallback `fetch('/api/*')` untuk browser/dev/Playwright.
+   - **Catatan jujur:** kompilasi biner desktop `tauri build` (`libwebkit2gtk-4.1-dev` tidak terpasang di VM Linux) tetap diuji pertama kali di runner GitHub Actions saat tag `v0.2.0` di-push.
 3. Buat & push tag versi (`v*`):
    ```bash
    git tag -a v0.2.0 -m "Draften v0.2.0 — Tahap 1 & 2 (2D Drafting & IO Aman)"

@@ -472,12 +472,17 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
 - **Persiapan rilis `v0.2.0`:**
   - Versi dinaikkan dari `0.1.0` → **`0.2.0`** secara konsisten di `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, dan `apps/desktop/src-tauri/tauri.conf.json`.
   - `.github/workflows/release.yml` diperkeras: contoh input tag diperbarui ke `v0.2.0`, pembersihan keystore Android memakai `trap ... EXIT`, dan seluruh subdirektori artefak diratakan ke `release-files/` sebelum membuat `SHA256SUMS.txt` & draft release.
-  - **Laporan jujur kesiapan installer `v0.2.0`:** (1) `apps/desktop/src-tauri/icons/` belum dibuat, (2) `apps/desktop/src/api.ts` masih memanggil endpoint HTTP `/api/*` milik `dc-server` sedangkan `apps/desktop/src-tauri/src/lib.rs` mengekspor handler IPC `#[tauri::command]` (harus disambungkan sebelum installer dianggap fungsional end-to-end untuk pengguna akhir), dan (3) repo GitHub masih bernama `vanan4744-afk/-DraftCore` (checklist pembaruan ke `draften` ditambahkan di `docs/RELEASE_AND_SECRETS.md`).
+  - **Kesiapan installer `v0.2.0` diselesaikan (Opsi 1):**
+    - Ikon aplikasi **Draften** 100% orisinal dibuat di `apps/desktop/src-tauri/icons/` (`icon.svg`, `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico` 16–256 px, `icon.icns` 16–1024 px) dan didaftarkan di `tauri.conf.json`.
+    - Seluruh 15 perintah `#[tauri::command]` IPC di `apps/desktop/src-tauri/src/lib.rs` diselaraskan 1:1 dengan bentuk respons `dc-server` (`health_check`, `get_state`, `new_document`, `execute_command`, `undo_command`, `redo_command`, `begin_preview`, `accept_preview`, `cancel_preview`, `save_drf`, `load_drf`, `snap_query`, `dwg_status`, `export_file`, `import_file`).
+    - `apps/desktop/src/api.ts` otomatis memakai `window.__TAURI__.core.invoke` saat berjalan di Tauri (`withGlobalTauri: true`, 0 dependensi npm baru) dan mempertahankan fallback `fetch('/api/*')` untuk dev/browser/Playwright.
+    - **Bukti uji:** `rustfmt` & `cargo fmt --all -- --check` lolos; `cargo clippy --workspace --all-targets -- -D warnings` 0 warning; `cargo test --workspace --all-targets` **34 passed, 0 failed**; `npm --prefix apps/desktop run build` lolos (`542 ms`, JS `127.67 kB`); Playwright E2E ganda lolos (`TEST_1_HTTP_FALLBACK_PASSED` termasuk penolakan XSS SVG `422`, `TEST_2_TAURI_IPC_ALL_PASSED` dengan **0 kebocoran fetch `/api/*`**).
+  - **Batasan jujur tersisa:** `cargo build` biner `draften-desktop` (`src-tauri`) belum dijalankan lokal karena `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux ini — verifikasi kompilasi Tauri penuh terjadi di GitHub Actions saat `git push origin main v0.2.0`. Repo GitHub masih bernama `vanan4744-afk/-DraftCore` (checklist pembaruan ke `draften` ada di `docs/RELEASE_AND_SECRETS.md`).
 - **Pembaruan rencana:**
   - Menambahkan **Bagian 10A** (polesan interaksi mouse 2D: *hover highlight*, *box/window multi-select*, *dynamic input* + 3 prioritas harian `sebagian`: `F-103`, `F-104`, `F-114`).
   - Menambahkan **Bagian 10B** (trait `GeometryKernel`, build/ukuran/packaging OCCT LGPL-2.1 dinamis, fallback Android, serta transisi Canvas 2D → `wgpu` 3D).
   - Memecah **Tahap 3** menjadi 4 subtahap: **3A**, **3B**, **3C**, dan **3D**.
-- **Belum menulis kode Tahap 3A** — berhenti untuk menunggu konfirmasi eksplisit pengguna.
+- **Belum menulis kode Tahap 3A** — berhenti menunggu konfirmasi push `v0.2.0` / lanjut Tahap 3A.
 
 
 
