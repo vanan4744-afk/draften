@@ -68,16 +68,16 @@
 
 | ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
 |---|---|---|---|---|
-| F-201 | Integrasi kernel B-Rep 3D (Open CASCADE via C ABI dinamis) | 3 | belum | LGPL-2.1 + OCCT exception; **belum terpasang lokal** |
-| F-202 | Sketsa 2D/3D berconstraint geometrik & dimensional (solver `f64`) | 3 | belum | Indikator under/fully/over-constrained |
-| F-203 | Pohon fitur parametrik (history-based): extrude, revolve, sweep, loft, hole, rib, shell, draft, fillet, chamfer, pattern | 3 | belum | Penamaan topologi stabil |
-| F-204 | Direct / Synchronous modeling (push/pull face, move/offset/delete face tanpa syarat history) | 3 | belum | |
-| F-205 | Operasi Boolean solid (union, subtract, intersect, split) | 3 | belum | |
-| F-206 | Konfigurasi & keluarga part (part families) | 3 | belum | Bagian 8B |
-| F-207 | Tabel desain (design table) & persamaan/parameter/rumus global | 3 | belum | Bagian 8B |
-| F-208 | Desain top-down (layout skeleton & referensi lintas part) | 3 | belum | Bagian 8B |
-| F-209 | Pemodelan berbasis kode (konsep parametrik skrip CSG/B-Rep terbuka) | 3 | belum | Clean-room; **dilarang salin GPL OpenSCAD** |
-| F-210 | API skrip Python, plugin, & sandbox eksekusi dengan izin eksplisit | 3 | belum | Lewat Command Bus |
+| F-201 | Integrasi kernel B-Rep 3D (Open CASCADE via C ABI dinamis) | 3A | belum | Trait `GeometryKernel` (`dc-kernel-ffi`) + `occt-bridge` LGPL-2.1 dinamis; **belum terpasang lokal**, fallback Android non-OCCT |
+| F-202 | Sketsa 2D/3D berconstraint geometrik & dimensional (solver `f64`) | 3A/3B | belum | 3A: fondasi solver & primitif solid + viewport `wgpu` 3D; 3B: solver geometrik/dimensional lengkap (`under/fully/over`) |
+| F-203 | Pohon fitur parametrik (history-based): extrude, revolve, sweep, loft, hole, rib, shell, draft, fillet, chamfer, pattern | 3C | belum | Penamaan topologi stabil |
+| F-204 | Direct / Synchronous modeling (push/pull face, move/offset/delete face tanpa syarat history) | 3C | belum | Versi dasar di 3C |
+| F-205 | Operasi Boolean solid (union, subtract, intersect, split) | 3C | belum | |
+| F-206 | Konfigurasi & keluarga part (part families) | 3C | belum | Bagian 8B |
+| F-207 | Tabel desain (design table) & persamaan/parameter/rumus global | 3C | belum | Bagian 8B |
+| F-208 | Desain top-down (layout skeleton & referensi lintas part) | 3C | belum | Bagian 8B |
+| F-209 | Pemodelan berbasis kode (konsep parametrik skrip CSG/B-Rep terbuka) | 3D | belum | Clean-room; **dilarang salin GPL OpenSCAD** |
+| F-210 | API skrip Python, plugin, & sandbox eksekusi dengan izin eksplisit | 3D | belum | Lewat Command Bus dengan batas waktu/memori |
 
 ---
 
@@ -95,7 +95,7 @@
 | F-308 | Weldment & profil struktural (cut list otomatis) | 4 | belum | |
 | F-309 | Mold design (parting line, parting surface, core/cavity split, draft analysis) | 4 | belum | |
 | F-310 | Generative design dasar (optimasi berbasis batasan beban & manufaktur) | 4 | belum | Terintegrasi tahap 6 solver |
-| F-311 | Konversi 2D ke 3D dari DXF, PDF vektor, atau hasil pindai | 4 | belum | Bagian 8B |
+| F-311 | Konversi 2D ke 3D dari DXF, PDF vektor, atau hasil pindai | 3D/4 | belum | 3D: konversi dasar profil 2D tertutup (`.drf`/DXF/SVG) ke solid; 4: PDF vektor/hasil pindai lanjutan |
 
 ---
 
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (akhir Tahap 2C — penutup Tahap 2): **22 / 136 fitur** berstatus `teruji`, **21 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`), **93 / 136** `belum` — menunggu persetujuan masuk **Tahap 3**.*
+*Ringkasan progres saat ini (persiapan `v0.2.0` & arsitektur Tahap 3A–3D): **22 / 136 fitur** berstatus `teruji`, **21 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`), **93 / 136** `belum` — prioritas harian 2D (`F-103`, `F-104`, `F-114`) & arsitektur kernel 3D tercatat di `PLAN.md`. Menunggu persetujuan pengguna masuk **Tahap 3A**.*

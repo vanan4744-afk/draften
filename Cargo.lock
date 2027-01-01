@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "dc-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dc-cmd",
  "dc-doc",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "dc-cmd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dc-doc",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "dc-doc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dc-math",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "dc-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dc-doc",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "dc-math"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "dc-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dc-doc",
  "dc-math",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "dc-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dc-cmd",
  "dc-doc",

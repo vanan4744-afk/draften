@@ -28,6 +28,7 @@ Setiap agen dan sesi pengembangan **wajib** mematuhi seluruh aturan berikut tanp
 4. **Unified Command Bus:** **semua** mutasi dokumen (UI, CLI, macro, skrip Python, plugin, AI) wajib lewat `CommandBus::execute`. Tidak boleh ada jalan pintas.
 5. **Format Native `.drf`:** selalu berversi, migrasi otomatis dari versi lama, simpan contoh file setiap versi di `tests/fixtures/`, tolak menimpa versi lebih baru, dan wajib **atomic save** + backup/autosave.
 6. **Keamanan File:** semua file luar & plugin dianggap tidak tepercaya. Dilarang `unwrap()`/`panic!` pada parser input luar. Wajib validasi batas ukuran, kedalaman, memori, dan waktu; SVG bebas skrip/resource luar.
+7. **Isolasi Kernel 3D (`GeometryKernel`):** mulai Tahap 3, semua operasi B-Rep/solid 3D wajib dipisahkan di balik trait `GeometryKernel` (`crates/dc-kernel-ffi`). Crate inti Rust tetap mempertahankan `unsafe_code = "forbid"` (kode `unsafe` FFI hanya boleh berada di `dc-kernel-ffi`), dan build default wajib tetap ringan tanpa ketergantungan wajib ke OCCT (OCCT ditautkan dinamis di balik feature flag, dengan fallback Android yang jujur).
 
 ## 5. Orisinalitas, Lisensi & Biaya Gratis
 - **Clean-room total:** jangan menyalin kode, ikon, gambar, teks bantuan, format rahasia, atau desain khas produk pihak lain.
@@ -52,3 +53,4 @@ Setiap agen dan sesi pengembangan **wajib** mematuhi seluruh aturan berikut tanp
 - Kunci versi setiap action (SHA atau tag immutable) dan pakai izin (`permissions`) minimum.
 - Release hanya dibuat dari tag `v*` / `workflow_dispatch` setelah seluruh tes lolos, sebagai draft terlebih dahulu, lengkap dengan checksum SHA-256.
 - Jangan pernah menyimpan keystore, sertifikat, atau API secret di repositori.
+- Transisi repositori: saat ini remote GitHub masih `vanan4744-afk/-DraftCore`; setelah diganti nama menjadi `vanan4744-afk/draften`, perbarui remote lokal dan seluruh rujukan URL sesuai checklist di `docs/RELEASE_AND_SECRETS.md`.

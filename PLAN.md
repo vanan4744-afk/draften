@@ -268,8 +268,12 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
 - **Tahap 1B — UI Shell & Alur 2D Awal:** jendela utama sesuai suasana gambar referensi, ribbon clean-room, mode Sederhana/Lengkap, tema Terang/Gelap/Kustom (warna terpisah), ikon berwarna (≤ 5 warna), pencarian perintah, ViewCube, UCS triad, command line, garis & lingkaran sederhana via `wgpu` + Command Bus.
 - **Tahap 1C — Distribusi Awal, Benchmark & Keamanan:** installer awal semua platform, `.github/workflows/release.yml` (draft + SHA-256 + keystore guide), `dc-bench` dasar (cold start, 50k garis, RAM), korpus file rusak & fuzzing awal.
 - **Tahap 2 — 2D Drafting Lengkap & IO 2D:** kurva, polyline, spline, hatch, snap, layer, blok, dimensi, anotasi, layout kertas A4–A0, cetak berskala, command line lengkap, DXF/PDF/SVG aman, bridge DWG opsional.
-- **Tahap 3 — Kernel 3D & Parametrik:** integrasi OCCT, sketsa berconstraint, pohon fitur parametrik, direct modeling, konfigurasi/tabel desain/rumus, pemodelan berbasis kode (konsep skrip terbuka + Python sandbox).
-- **Tahap 4 — Surface, Mesh & Pemodelan Lanjutan:** surface presisi/kelas A, subdivision/freeform, mesh, sheet metal, weldment, mold, implicit/lattice, multi-body, 2D-ke-3D.
+- **Tahap 3 — Kernel 3D & Parametrik (dipecah menjadi 4 subtahap):**
+  - **Tahap 3A — Antarmuka `GeometryKernel`, Fondasi OCCT, Solver Awal, & Viewport `wgpu` 3D:** mendefinisikan trait `GeometryKernel` di `crates/dc-kernel-ffi` (backend *stub/analytical* default ringan + kerangka `native/occt-bridge` C++20 dinamis), fondasi solver sketsa parametrik `f64`, viewport `wgpu` 3D *shaded* (depth buffer, lighting, edge highlight, orbit/zoom 3D mulus), dan primitif solid dasar (*Box, Cylinder, Sphere, Cone*).
+  - **Tahap 3B — Sketsa 2D-to-3D & Constraint Solver Lengkap:** bidang sketsa 2D pada datum/muka 3D, *Geometric Constraint Solver* (`coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`, `tangent`, `equal`, `concentric`, `symmetric`) & *Dimensional Constraint Solver* `f64` dengan indikator `under` / `fully` / `over-constrained`.
+  - **Tahap 3C — Pemodelan Parametrik, Feature Tree & Direct Modeling Dasar:** operasi *Extrude, Revolve, Sweep, Loft, Fillet, Chamfer, Boolean* (`union/subtract/intersect/split`), *Feature Tree* dengan penamaan topologi dasar + konfigurasi/tabel parameter, serta *direct modeling* dasar (*push/pull/move/offset face*).
+  - **Tahap 3D — Pemodelan Berbasis Kode (Code-CAD) & 2D-ke-3D Dasar:** DSL/skrip parametrik **clean-room** (*tanpa menyalin kode GPL OpenSCAD*) yang tetap melewati `CommandBus::execute` dengan sandbox waktu/memori (termasuk fondasi skrip Python opsional), serta konversi dasar profil 2D tertutup (`.drf`/DXF/SVG) ke solid 3D.
+- **Tahap 4 — Surface, Mesh & Pemodelan Lanjutan:** surface presisi/kelas A, subdivision/freeform, mesh, sheet metal, weldment, mold, implicit/lattice, multi-body, 2D-ke-3D lanjutan (dari PDF vektor / hasil pindai).
 - **Tahap 5 — Assembly, Gambar Teknik & STEP/IGES:** constraints assembly, assembly besar, clash check, exploded view, BOM, proyeksi otomatis ISO/SNI & ANSI, potongan/detail, GD&T, PMI, STEP/IGES, pengenalan fitur & perbaikan geometri, compare 2 versi.
 - **Tahap 6 — Animasi, Render & Simulasi:** kinematika, animasi, render (internal + bridge Blender), FEA (bridge CalculiX), CFD (bridge OpenFOAM), termal, toleransi, multiphysics/fatik/getaran/optimasi topologi, simulasi manufaktur.
 - **Tahap 7 — Manufaktur, CAM & Biaya:** CAM 2.5–5 sumbu, turning, simulasi toolpath/CNC/robot, post-processor kustom, G-code, 3D printing/slicing (bridge), nesting, CMM inspection, estimasi biaya/massa/karbon.
@@ -278,6 +282,55 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
 - **Tahap 10 — Kolaborasi, Ekosistem & Finalisasi:** edit bersama real-time, komentar/markup/revisi/hak akses, viewer ringan, presentasi, pratinjau AR/VR, impor shortcut CAD lain, toolbar kustom, multi-monitor, SpaceMouse, aksesibilitas, enkripsi/mode privasi/crash report opt-out, plugin SDK, update otomatis bertanda tangan, polish performa akhir.
 
 *Catatan: setiap tahap dapat dipecah menjadi subtahap (A, B, C, ...). Konfirmasi pengguna wajib sebelum lanjut ke tahap/subtahap berikutnya.*
+
+---
+
+## 10A. Polesan Interaksi Mouse 2D Singkat (Menjaga Gaya Bersih)
+
+Direncanakan sebagai peningkatan ergonomi harian 2D tanpa membuat ribbon/panel penuh sesak:
+1. **Hover Highlight:** sorotan tipis pada entitas 2D di bawah kursor + tooltip nama layer/jenis objek sebelum klik dipilih.
+2. **Box / Window Multi-Select:**
+   - Seret **kiri → kanan** (*Window*, kotak biru solid tipis): hanya memilih entitas yang seluruhnya berada di dalam kotak.
+   - Seret **kanan → kiri** (*Crossing*, kotak hijau putus-putus): memilih entitas yang tersentuh atau berada di dalam kotak.
+3. **Dynamic Input Dekat Kursor:** kotak kecil transparan mengikuti kursor saat menggambar/memodifikasi (panjang, sudut, atau radius) dengan tombol `Tab` untuk pindah kolom — langsung mengeksekusi via `CommandBus::execute` tanpa memaksa selalu mengetik di CLI bawah.
+4. **3 Item `sebagian` Prioritas Harian (Target Berikutnya untuk 2D):**
+   - **`F-103` — OSNAP `tangent` & `perpendicular`:** melengkapi akurasi garis singgung lingkaran/busur dan garis tegak lurus.
+   - **`F-104` — Tool `array` (Rectangular & Polar):** mempercepat penggandaan lubang baut, kisi, dan pola melingkar lewat 1 transaksi undo atomik.
+   - **`F-114` — Impor warna ACI & tipe garis `TABLES` DXF:** menjaga kesetiaan visual saat membuka file DXF dari aplikasi CAD lain.
+
+---
+
+## 10B. Arsitektur Kernel 3D & Strategi Lintas Platform
+
+### 1. Pemisahan `GeometryKernel` (`crates/dc-kernel-ffi`)
+Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap ringan, cepat dikompilasi, dan dapat diuji tanpa memasang SDK C++ besar:
+- Semua operasi solid/B-Rep disembunyikan di balik trait Rust **`GeometryKernel`** di `crates/dc-kernel-ffi`:
+  - `make_primitive(spec) -> Result<SolidHandle, KernelError>`
+  - `boolean(op, a, b) -> Result<SolidHandle, KernelError>`
+  - `extrude/revolve/sweep/loft/fillet/chamfer(...)`
+  - `tessellate(handle, deflection_mm) -> Result<MeshBufferF64, KernelError>`
+  - `export_step/import_step(...)` (Tahap 5)
+- **Dua backend:**
+  1. **Default (`analytical` / `stub` murni Rust):** selalu aktif secara default pada `cargo test`, CI cepat, dan build awal tanpa C++ eksternal. Menyediakan primitif & tessellation analitik deterministik `f64` untuk pengujian viewport `wgpu` 3D dan Command Bus; operasi B-Rep penuh yang belum didukung akan mengembalikan error jujur `KernelError::UnsupportedBackend` (tanpa mock diam-diam).
+  2. **OCCT (`--features occt` → `native/occt-bridge`):** wrapper C++20 tipis dengan **C ABI** yang menautkan **Open CASCADE Technology (OCCT)** secara **dinamis**. Kesalahan/exception C++ wajib ditangkap di batas `extern "C"` dan diubah menjadi kode error (tidak boleh menyebabkan UB atau panic lintas FFI). `unsafe` hanya diisolasi di modul FFI `dc-kernel-ffi`; seluruh crate inti lainnya tetap mempertahankan `unsafe_code = "forbid"`.
+
+### 2. Build, Ukuran Installer, & Packaging Open CASCADE (Laporan Jujur)
+- **Lisensi:** OCCT berlisensi **LGPL-2.1 dengan OCCT Exception**. Strategi distribusi: **tautan dinamis** (`.dll` / `.so` / `.dylib`), menyertakan teks lisensi LGPL, pemberitahuan cara mengganti/menautkan ulang library OCCT, dan menautkan sumber OCCT yang dipakai.
+- **Perkiraan dampak ukuran installer (modul selektif: `TKernel`, `TKMath`, `TKG2d/3d`, `TKGeomBase/Algo`, `TKBRep`, `TKTopAlgo`, `TKPrim`, `TKBO`, `TKBool`, `TKFillet`, `TKMesh`, + `TKSTEP`/`TKIGES` di Tahap 5):**
+  - **Linux (`.AppImage` / `.deb`):** tambahan sekitar **+45–95 MB** terkompresi (librari `.so` dibundel di AppImage atau bergantung paket distro `libocct-*` di `.deb` bila kompatibel versi).
+  - **Windows (`.exe` / `.msi`):** tambahan sekitar **+50–110 MB** (`.dll` MSVC x64 + runtime VCRedist).
+  - **macOS (`arm64` & `x64` `.dmg`):** tambahan sekitar **+45–100 MB** per arsitektur (`.dylib` universal/terpisah; *bundle* universal berlipat ~2× bila digabung dalam satu `.dmg`).
+- **Strategi CI gratis:** jangan kompilasi ulang OCCT dari source di setiap commit PR. Gunakan paket sistem / prebuilt artifact ter-cache (vcpkg/Homebrew/apt atau release tarball ter-checksum dengan cache GitHub Actions).
+- **Strategi *fallback* realistis di Android:**
+  - Membangun & men-ship OCCT penuh lewat Android NDK berisiko tinggi (waktu build lama, ukuran APK melonjak `+50–120 MB` per ABI, potensi crash driver/memori pada perangkat kelas menengah).
+  - **Fase awal (Tahap 3):** APK Android memakai backend **`analytical` / mesh murni Rust** (bisa membuka `.drf`, menggambar 2D penuh, melihat/memutar model 3D hasil tessellation yang tersimpan di `.drf`, dan membuat primitif dasar ringan). Operasi B-Rep berat (Boolean kompleks, Fillet solid, STEP healing) ditampilkan secara jujur sebagai *"Fitur kernel 3D penuh tersedia di desktop atau lewat companion server lokal"* (opsional di masa depan). Evaluasi build NDK OCCT khusus `arm64-v8a` baru dilakukan terpisah setelah desktop stabil.
+
+### 3. Transisi Viewport: HTML5 Canvas 2D → Surface `wgpu` 3D Nyata
+- **Lapisan koordinat & presisi tetap sama:** `dc-render` tetap menerima geometri `f64` dan menghitung **Floating Origin RTE `f32`** (`pos_f32 = (pos_f64 - origin_f64) as f32`) sebelum diunggah ke buffer GPU.
+- **Tahap transisi:**
+  1. **Jalur Tauri Desktop / Native (mulai Tahap 3A):** `wgpu` merender langsung ke surface native OS (**Vulkan** Linux/Android, **Metal** macOS, **DirectX 12** Windows) dengan *depth buffer* (`Depth32Float`), **shading PBR-lite** (1 lampu utama directional + hemisphere ambient + specular lembut), **overlay garis tepi tajam/siluet (*edge highlight*)**, **picking ray / ID buffer** untuk klik muka/tepi/benda, serta **orbit/pan/zoom 3D mulus** (mouse tengah/kanan + ViewCube interaktif).
+  2. **Overlay UI:** ribbon, dock panel, ViewCube label, dynamic input, dan Command Line tetap berada di lapisan WebView HTML/CSS yang bersih & mudah dikustom tema (atau overlay transparan).
+  3. **Fallback Aman:** bila perangkat/headless environment tidak memiliki adapter Vulkan/Metal/DX12 yang valid (termasuk uji Chromium CI tanpa GPU), viewport jatuh kembali secara eksplisit ke backend **Canvas 2D** (atau WebGL2/WebGPU bila tersedia) dengan indikator status renderer jujur di status bar (`wgpu` vs `Canvas 2D Fallback`).
 
 ---
 
@@ -413,6 +466,18 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
   - **Impor PDF vektor**, *plot style* `CTB/STB`, dialog cetak OS, dan utilitas pembersih gambar `F-113` (`purge`/`overkill`/`audit`) belum diimplementasikan.
   - Hanya diuji di **Linux Ubuntu 24.04 + Chromium Playwright** (belum Windows/macOS/Android fisik; `tauri build` lokal masih menunggu `libwebkit2gtk-4.1-dev` / runner CI).
   - Open CASCADE (`occt`) belum terpasang lokal — perlu keputusan arsitektur/strategi build sebelum masuk **Tahap 3**.
+
+### Persiapan Transisi `v0.2.0` & Arsitektur Tahap 3A–3D — 2027-01-01
+- **Status Git sebelumnya:** commit `64efbc4` (Tahap 2C) telah di-push ke `origin/main` (`6d81f62..64efbc4`).
+- **Persiapan rilis `v0.2.0`:**
+  - Versi dinaikkan dari `0.1.0` → **`0.2.0`** secara konsisten di `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, dan `apps/desktop/src-tauri/tauri.conf.json`.
+  - `.github/workflows/release.yml` diperkeras: contoh input tag diperbarui ke `v0.2.0`, pembersihan keystore Android memakai `trap ... EXIT`, dan seluruh subdirektori artefak diratakan ke `release-files/` sebelum membuat `SHA256SUMS.txt` & draft release.
+  - **Laporan jujur kesiapan installer `v0.2.0`:** (1) `apps/desktop/src-tauri/icons/` belum dibuat, (2) `apps/desktop/src/api.ts` masih memanggil endpoint HTTP `/api/*` milik `dc-server` sedangkan `apps/desktop/src-tauri/src/lib.rs` mengekspor handler IPC `#[tauri::command]` (harus disambungkan sebelum installer dianggap fungsional end-to-end untuk pengguna akhir), dan (3) repo GitHub masih bernama `vanan4744-afk/-DraftCore` (checklist pembaruan ke `draften` ditambahkan di `docs/RELEASE_AND_SECRETS.md`).
+- **Pembaruan rencana:**
+  - Menambahkan **Bagian 10A** (polesan interaksi mouse 2D: *hover highlight*, *box/window multi-select*, *dynamic input* + 3 prioritas harian `sebagian`: `F-103`, `F-104`, `F-114`).
+  - Menambahkan **Bagian 10B** (trait `GeometryKernel`, build/ukuran/packaging OCCT LGPL-2.1 dinamis, fallback Android, serta transisi Canvas 2D → `wgpu` 3D).
+  - Memecah **Tahap 3** menjadi 4 subtahap: **3A**, **3B**, **3C**, dan **3D**.
+- **Belum menulis kode Tahap 3A** — berhenti untuk menunggu konfirmasi eksplisit pengguna.
 
 
 

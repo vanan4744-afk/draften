@@ -34,20 +34,35 @@ base64 -w 0 draften-release.jks
 
 Jika secret Android belum diisi, job `build-android` akan dilewati secara bersih dengan catatan (`::notice::`), sedangkan build desktop tetap berjalan.
 
-## 4. Memicu Rilis Draft
+## 4. Memicu Rilis Draft (`v0.2.0`)
 1. Pastikan seluruh tes di `ci.yml` hijau.
-2. Buat & push tag versi (`v*`):
+2. **Catatan jujur kesiapan installer `v0.2.0` (sebelum tag pertama didorong):**
+   - `apps/desktop/src-tauri/icons/` belum berisi ikon `.png`/`.ico`/`.icns` — perlu dibuat dari logo SVG/PNG orisinal Draften (`npx @tauri-apps/cli@2 icon <logo.png>`) sebelum `tauri build` berjalan mulus di Linux/Windows/macOS.
+   - `apps/desktop/src/api.ts` saat ini memanggil endpoint HTTP `/api/*` milik `dc-server`, sedangkan `apps/desktop/src-tauri/src/lib.rs` mengekspor handler `#[tauri::command]` IPC. Sebelum installer `v0.2.0` dianggap siap pakai oleh pengguna akhir, hubungkan `api.ts` ke `invoke(...)` Tauri (atau embed `dc-server` lokal di `src-tauri`).
+3. Buat & push tag versi (`v*`):
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag -a v0.2.0 -m "Draften v0.2.0 — Tahap 1 & 2 (2D Drafting & IO Aman)"
+   git push origin main v0.2.0
    ```
-   *(Atau jalankan manual lewat tab **Actions → Release → Run workflow**.)*
-3. Workflow akan:
-   - Menjalankan seluruh gate (`fmt`, `clippy -D warnings`, `cargo test`, `corrupt_corpus`, `dc-bench --smoke`, `npm run build`).
+   *(Atau jalankan manual lewat tab **Actions → Release → Run workflow** dengan input `v0.2.0`.)*
+4. Workflow akan:
+   - Menjalankan seluruh gate (`fmt`, `clippy -D warnings`, `cargo test`, `corrupt_corpus`, `io_2d_security`, `dc-bench --smoke`, `npm run build`).
    - Membangun Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`arm64` & `x64` `.dmg`), dan Android (`.apk` jika secret tersedia).
-   - Menghasilkan `SHA256SUMS.txt` dan menyimpan rilis sebagai **Draft** untuk Anda periksa sebelum dipublikasikan.
+   - Meratakan seluruh artefak ke `release-files/`, menghasilkan `SHA256SUMS.txt`, dan menyimpan rilis sebagai **Draft** untuk Anda periksa sebelum dipublikasikan.
 
-## 5. Peringatan Keamanan OS (Installer Tanpa Sertifikat Berbayar)
+## 5. Checklist Ganti Nama Repositori (`-DraftCore` → `draften`)
+Saat ini URL GitHub masih `https://github.com/vanan4744-afk/-DraftCore` (per `gh repo view`, belum diganti). Setelah Anda mengganti nama repositori di **GitHub → Settings → General → Repository name**:
+1. Perbarui remote lokal:
+   ```bash
+   git remote set-url origin https://github.com/vanan4744-afk/draften.git
+   ```
+2. Perbarui rujukan URL/nama repositori di:
+   - `PLAN.md` (header repositori, diagram struktur monorepo, dan bagian rilis),
+   - `AGENTS.md` (catatan transisi repositori),
+   - tautan `file:///home/antigravity/vanan4744-afk/-DraftCore/...` bila folder lokal ikut diganti nama,
+   - konfigurasi updater otomatis (Tahap 10) agar mengarah ke `vanan4744-afk/draften`.
+
+## 6. Peringatan Keamanan OS (Installer Tanpa Sertifikat Berbayar)
 - **Windows:** SmartScreen dapat menampilkan *"Windows protected your PC"*. Klik *More info → Run anyway* setelah memverifikasi checksum SHA-256.
 - **macOS:** Gatekeeper dapat menolak aplikasi belum notarized. Klik kanan *Open* atau jalankan `xattr -cr /Applications/Draften.app` setelah memverifikasi checksum.
 - **Android:** Aktifkan *Install unknown apps* untuk memasang APK sideload bertanda tangan keystore pribadi Anda.

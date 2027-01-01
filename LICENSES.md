@@ -1,6 +1,6 @@
 # LICENSES.md — Daftar Dependensi, Lisensi, & Risiko Hukum Draften
 
-> Status: **Tahap 2C — 0 dependensi eksternal baru (DXF/SVG/PDF/DWG bridge murni Rust std & workspace).**  
+> Status: **Persiapan `v0.2.0` & Tahap 3A–3D — 0 dependensi eksternal baru (DXF/SVG/PDF/DWG bridge murni Rust std & workspace).**  
 > File ini wajib diperbarui setiap kali crate, paket npm, library C++, atau bridge eksternal ditambahkan.
 
 ## 1. Kebijakan Lisensi Inti Draften
@@ -17,8 +17,9 @@
 | **Tauri v2** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Shell desktop & Android WebView | Scaffold & IPC selesai di Tahap 1C; build Linux lokal butuh `libwebkit2gtk-4.1-dev`. |
 | **TypeScript `^5.7.2` / Vite `6.4.6`** (devDependencies `apps/desktop`) | Apache-2.0 / MIT | Build & UI shell Tahap 1B (tanpa runtime JS eksternal) | Aktif di Tahap 1B (`npm audit`: 0 vulnerabilities). |
 | **dc-render & dc-server** (internal workspace crates) | — | Ekstraksi RTE `f32` & bridge HTTP/JSON `std::net` lokal | Aktif di Tahap 1B; **0 dependensi crate eksternal baru**. |
-| **Open CASCADE Technology (OCCT)** | **LGPL-2.1 + OCCT Exception** | Kernel geometri B-Rep 3D (`native/occt-bridge`) | **Tahap 3 — perlu verifikasi penautan dinamis & kepatuhan notice LGPL.** Belum terpasang lokal. |
-| **Python (embedding opsional / subprocess)** | PSF License | Skrip, plugin, & otomasi pengguna | Tahap 3; jalankan dengan sandbox izin eksplisit. |
+| **Open CASCADE Technology (OCCT)** | **LGPL-2.1 + OCCT Exception** | Kernel geometri B-Rep 3D (`native/occt-bridge` via `crates/dc-kernel-ffi`) | **Tahap 3A+ — wajib tautan dinamis (`.dll`/`.so`/`.dylib`), sertakan teks LGPL & instruksi relink.** Estimasi tambahan installer desktop ~45–110 MB per arsitektur (modul selektif). Android fase awal memakai fallback analitik/mesh murni Rust. Belum terpasang lokal. |
+| **Python (embedding opsional / subprocess)** | PSF License | Skrip, plugin, & otomasi pengguna | Tahap 3D; jalankan dengan sandbox izin eksplisit & batas waktu/memori. |
+| **Draften Code-CAD DSL (rencana)** | Clean-room internal | Pemodelan berbasis kode parametrik | Tahap 3D; **clean-room 100%** (hanya mengacu konsep skrip parametrik umum, dilarang menyalin kode/grammar GPL OpenSCAD). |
 | **OS Keychain crate** (mis. `keyring`) | MIT / Apache-2.0 | Penyimpanan aman API key AI opsional | Tahap 9; tanpa hardcode secret. |
 
 ## 3. Bridge Proses Eksternal Opsional (Isolasi Lisensi — Bagian 7F)
