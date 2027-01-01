@@ -154,6 +154,32 @@ impl Document {
         Ok(removed)
     }
 
+    /// Low-level replace used exclusively by `dc-cmd` modify handlers (returns previous entity).
+    pub fn replace_entity_raw(
+        &mut self,
+        id: EntityId,
+        new_kind: EntityKind,
+    ) -> Result<Entity, DocError> {
+        new_kind.validate()?;
+        let existing = self
+            .entities
+            .get(&id)
+            .ok_or(DocError::EntityNotFound)?
+            .clone();
+        if let Some(layer) = self.layers.get(&existing.layer_id) {
+            if layer.locked {
+                return Err(DocError::LayerLocked);
+            }
+        }
+        let updated = Entity {
+            kind: new_kind,
+            ..existing.clone()
+        };
+        self.entities.insert(id, updated);
+        self.touch();
+        Ok(existing)
+    }
+
     /// Low-level layer creation used exclusively by `dc-cmd` command handlers.
     pub fn create_layer_raw(
         &mut self,

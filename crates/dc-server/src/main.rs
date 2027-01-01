@@ -1,9 +1,10 @@
 //! Zero-extra-dependency HTTP/JSON bridge wrapping Draften's real `CommandBus`,
 //! `dc-io` atomic `.drf` storage, and `dc-render` RTE `f32` vertex extractor.
 
-use dc_cmd::{CommandBus, CommandEnvelope, CommandSource};
+use dc_cmd::{find_osnap, CommandBus, CommandEnvelope, CommandSource, OsnapConfig};
 use dc_doc::Document;
 use dc_io::{load_dcore, save_dcore_atomic, SecurityLimits};
+use dc_math::Point2;
 use dc_render::{extract_scene, RenderScene, DEFAULT_CIRCLE_SEGMENTS};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -12,6 +13,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024; // 2 MiB local API bound
+
+#[derive(Debug, Deserialize)]
+struct SnapReq {
+    cursor: Point2,
+    radius_mm: f64,
+    #[serde(default)]
+    config: Option<OsnapConfig>,
+}
 
 #[derive(Debug, Serialize)]
 pub struct CommandLogItem {
@@ -302,6 +311,22 @@ fn route_request(
                 "state": guard.snapshot(),
             }))
         }
+        ("POST", "/api/snap") => {
+            let req: SnapReq = match serde_json::from_slice(body) {
+                Ok(v) => v,
+                Err(e) => return ("400 Bad Request", err_json(&e.to_string())),
+            };
+            let Ok(guard) = state.lock() else {
+                return ("500 Internal Server Error", err_json("state lock poisoned"));
+            };
+            let hit = find_osnap(
+                guard.bus.visible_document(),
+                req.cursor,
+                req.radius_mm,
+                req.config.unwrap_or_default(),
+            );
+            serialize_ok(&serde_json::json!({ "snap": hit }))
+        }
         _ => ("404 Not Found", err_json("endpoint not found")),
     }
 }
@@ -429,6 +454,18 @@ mod tests {
         let (st, resp) = route_request("POST", "/api/redo", b"", &state);
         assert_eq!(st, "200 OK");
         assert!(resp.contains("\"entity_count\":1"));
+
+        let snap_req = serde_json::json!({
+            "cursor": { "x": 81.5, "y": 39.0 },
+            "radius_mm": 5.0
+        });
+        let (st, resp) =
+            route_request("POST", "/api/snap", snap_req.to_string().as_bytes(), &state);
+        assert_eq!(st, "200 OK");
+        assert!(
+            resp.contains("\"kind\":\"endpoint\""),
+            "unexpected snap resp: {resp}"
+        );
         Ok(())
     }
 }

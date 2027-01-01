@@ -335,6 +335,9 @@ html[data-theme='dark'] .workspace-select {
   border-bottom: 1px solid var(--dc-border);
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   user-select: none;
 }
 

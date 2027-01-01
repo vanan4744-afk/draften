@@ -1,11 +1,18 @@
 //! Draften core math crate (`f64` precision, floating origin, internal `mm` units,
 //! and centralized geometric tolerances).
 
+pub mod geom2d;
 pub mod origin;
 pub mod tolerance;
 pub mod units;
 pub mod vec;
 
+pub use geom2d::{
+    ccw_sweep_rad, closest_point_on_circle, closest_point_on_segment, constrain_ortho,
+    constrain_polar, intersect_infinite_lines, intersect_segments, mirror_point, normalize_angle,
+    offset_line_segment, regular_polygon_vertices, rotate_point, sample_catmull_rom_spline,
+    scale_point, signed_angle_between, translate_point,
+};
 pub use origin::FloatingOrigin;
 pub use tolerance::{
     approx_eq, approx_eq_angle, approx_eq_tol, is_zero_linear, ANGULAR_EPS_RAD, AREA_EPS_MM2,
@@ -90,6 +97,68 @@ mod tests {
         let v2 = Vec3::new(0.0, 1.0, 0.0)?;
         assert!(approx_eq(v1.cross(v2).z, 1.0));
         assert!(approx_eq(v1.dot(v2), 0.0));
+        Ok(())
+    }
+
+    #[test]
+    fn geom2d_transforms_intersections_and_tracking() -> Result<(), MathError> {
+        let p = Point2::new(10.0, 0.0)?;
+        let rot = rotate_point(p, Point2::ORIGIN, std::f64::consts::FRAC_PI_2);
+        assert!(approx_eq(rot.x, 0.0) && approx_eq(rot.y, 10.0));
+
+        let mir = mirror_point(
+            Point2::new(3.0, 4.0)?,
+            Point2::ORIGIN,
+            Point2::new(10.0, 0.0)?,
+        )
+        .ok_or(MathError::ZeroLengthVector)?;
+        assert!(approx_eq(mir.x, 3.0) && approx_eq(mir.y, -4.0));
+
+        let hit = intersect_segments(
+            Point2::new(0.0, 0.0)?,
+            Point2::new(10.0, 10.0)?,
+            Point2::new(0.0, 10.0)?,
+            Point2::new(10.0, 0.0)?,
+        )
+        .ok_or(MathError::ZeroLengthVector)?;
+        assert!(approx_eq(hit.x, 5.0) && approx_eq(hit.y, 5.0));
+
+        let (oa, ob) = offset_line_segment(
+            Point2::new(0.0, 0.0)?,
+            Point2::new(20.0, 0.0)?,
+            5.0,
+            Point2::new(10.0, 10.0)?,
+        )
+        .ok_or(MathError::ZeroLengthVector)?;
+        assert!(approx_eq(oa.y, 5.0) && approx_eq(ob.y, 5.0));
+
+        let ortho = constrain_ortho(Point2::ORIGIN, Point2::new(30.0, 4.0)?);
+        assert!(approx_eq(ortho.x, 30.0) && approx_eq(ortho.y, 0.0));
+
+        let polar = constrain_polar(
+            Point2::ORIGIN,
+            Point2::new(10.0, 9.6)?,
+            std::f64::consts::FRAC_PI_4,
+            0.12,
+        );
+        assert!(approx_eq_tol(polar.x, polar.y, 1e-6));
+
+        let poly = regular_polygon_vertices(Point2::ORIGIN, 10.0, 6, 0.0);
+        assert_eq!(poly.len(), 6);
+        assert!(approx_eq(poly[0].distance_to(Point2::ORIGIN), 10.0));
+
+        let spline = sample_catmull_rom_spline(
+            &[
+                Point2::new(0.0, 0.0)?,
+                Point2::new(10.0, 20.0)?,
+                Point2::new(30.0, 10.0)?,
+                Point2::new(40.0, 0.0)?,
+            ],
+            false,
+            8,
+        );
+        assert!(spline.len() > 20);
+        assert!(spline[0].approx_eq(Point2::new(0.0, 0.0)?));
         Ok(())
     }
 }

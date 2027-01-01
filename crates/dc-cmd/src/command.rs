@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use dc_doc::{
-    ColorRgba, EntityId, LayerId, PaperOrientation, PaperSize, ProjectionAngle, RationaleNote,
+    ColorRgba, EntityId, EntityKind, LayerId, PaperOrientation, PaperSize, ProjectionAngle,
+    RationaleNote,
 };
 use dc_math::{DisplayUnit, FloatingOrigin, Point2};
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,77 @@ pub enum CommandPayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rationale: Option<RationaleNote>,
     },
+    AddEntity2D {
+        #[serde(default = "EntityId::new")]
+        id: EntityId,
+        layer_id: Option<LayerId>,
+        kind: EntityKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rationale: Option<RationaleNote>,
+    },
+    MoveEntity {
+        id: EntityId,
+        dx_mm: f64,
+        dy_mm: f64,
+    },
+    CopyEntity {
+        source_id: EntityId,
+        #[serde(default = "EntityId::new")]
+        new_id: EntityId,
+        dx_mm: f64,
+        dy_mm: f64,
+    },
+    RotateEntity {
+        id: EntityId,
+        pivot: Point2,
+        angle_rad: f64,
+    },
+    ScaleEntity {
+        id: EntityId,
+        pivot: Point2,
+        factor: f64,
+    },
+    MirrorEntity {
+        id: EntityId,
+        axis_a: Point2,
+        axis_b: Point2,
+        #[serde(default = "default_true")]
+        keep_source: bool,
+        #[serde(default = "EntityId::new")]
+        new_id: EntityId,
+    },
+    OffsetEntity {
+        source_id: EntityId,
+        #[serde(default = "EntityId::new")]
+        new_id: EntityId,
+        distance_mm: f64,
+        side_point: Point2,
+    },
+    TrimEntity {
+        target_id: EntityId,
+        cutter_id: EntityId,
+        click_point: Point2,
+    },
+    ExtendEntity {
+        target_id: EntityId,
+        boundary_id: EntityId,
+        click_point: Point2,
+    },
+    FilletLines {
+        id_a: EntityId,
+        id_b: EntityId,
+        radius_mm: f64,
+        #[serde(default = "EntityId::new")]
+        arc_id: EntityId,
+    },
+    ChamferLines {
+        id_a: EntityId,
+        id_b: EntityId,
+        dist_a_mm: f64,
+        dist_b_mm: f64,
+        #[serde(default = "EntityId::new")]
+        chamfer_id: EntityId,
+    },
     DeleteEntity {
         id: EntityId,
     },
@@ -74,11 +146,26 @@ fn default_lineweight_mm() -> f64 {
     0.25
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl CommandPayload {
     pub fn name(&self) -> &'static str {
         match self {
             Self::AddLine2D { .. } => "add_line_2d",
             Self::AddCircle2D { .. } => "add_circle_2d",
+            Self::AddEntity2D { kind, .. } => kind.type_name(),
+            Self::MoveEntity { .. } => "move_entity",
+            Self::CopyEntity { .. } => "copy_entity",
+            Self::RotateEntity { .. } => "rotate_entity",
+            Self::ScaleEntity { .. } => "scale_entity",
+            Self::MirrorEntity { .. } => "mirror_entity",
+            Self::OffsetEntity { .. } => "offset_entity",
+            Self::TrimEntity { .. } => "trim_entity",
+            Self::ExtendEntity { .. } => "extend_entity",
+            Self::FilletLines { .. } => "fillet_lines",
+            Self::ChamferLines { .. } => "chamfer_lines",
             Self::DeleteEntity { .. } => "delete_entity",
             Self::CreateLayer { .. } => "create_layer",
             Self::SetDisplayUnit { .. } => "set_display_unit",

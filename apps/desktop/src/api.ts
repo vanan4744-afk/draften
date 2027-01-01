@@ -176,7 +176,7 @@ export const draftenApi = {
     });
   },
 
-  loadDcore(path: string): Promise<{
+  loadDrf(path: string): Promise<{
     migrated_from_version: number | null;
     read_only_newer_version: boolean;
     state: ServerState;
@@ -185,5 +185,151 @@ export const draftenApi = {
       method: 'POST',
       body: JSON.stringify({ path }),
     });
+  },
+
+  async addEntity2D(kind: Record<string, unknown>, label: string, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'add_entity2_d', kind }, source, label)),
+    });
+    return res.state;
+  },
+
+  async moveEntity(id: string, dxMm: number, dyMm: number, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'move_entity', id, dx_mm: dxMm, dy_mm: dyMm }, source, `Move (${dxMm.toFixed(1)},${dyMm.toFixed(1)})`),
+      ),
+    });
+    return res.state;
+  },
+
+  async copyEntity(sourceId: string, dxMm: number, dyMm: number, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'copy_entity', source_id: sourceId, dx_mm: dxMm, dy_mm: dyMm }, source, `Copy (${dxMm.toFixed(1)},${dyMm.toFixed(1)})`),
+      ),
+    });
+    return res.state;
+  },
+
+  async rotateEntity(id: string, pivot: { x: number; y: number }, angleRad: number, source = 'ui'): Promise<ServerState> {
+    const deg = (angleRad * 180) / Math.PI;
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'rotate_entity', id, pivot, angle_rad: angleRad }, source, `Rotate ${deg.toFixed(1)}°`),
+      ),
+    });
+    return res.state;
+  },
+
+  async scaleEntity(id: string, pivot: { x: number; y: number }, factor: number, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'scale_entity', id, pivot, factor }, source, `Scale ×${factor.toFixed(2)}`),
+      ),
+    });
+    return res.state;
+  },
+
+  async mirrorEntity(
+    id: string,
+    axisA: { x: number; y: number },
+    axisB: { x: number; y: number },
+    keepSource = true,
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'mirror_entity', id, axis_a: axisA, axis_b: axisB, keep_source: keepSource }, source, 'Mirror'),
+      ),
+    });
+    return res.state;
+  },
+
+  async offsetEntity(
+    sourceId: string,
+    distanceMm: number,
+    sidePoint: { x: number; y: number },
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'offset_entity', source_id: sourceId, distance_mm: distanceMm, side_point: sidePoint }, source, `Offset ${distanceMm.toFixed(1)}mm`),
+      ),
+    });
+    return res.state;
+  },
+
+  async trimEntity(
+    targetId: string,
+    cutterId: string,
+    clickPoint: { x: number; y: number },
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'trim_entity', target_id: targetId, cutter_id: cutterId, click_point: clickPoint }, source, 'Trim'),
+      ),
+    });
+    return res.state;
+  },
+
+  async extendEntity(
+    targetId: string,
+    boundaryId: string,
+    clickPoint: { x: number; y: number },
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'extend_entity', target_id: targetId, boundary_id: boundaryId, click_point: clickPoint }, source, 'Extend'),
+      ),
+    });
+    return res.state;
+  },
+
+  async filletLines(idA: string, idB: string, radiusMm: number, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'fillet_lines', id_a: idA, id_b: idB, radius_mm: radiusMm }, source, `Fillet R=${radiusMm.toFixed(1)}`),
+      ),
+    });
+    return res.state;
+  },
+
+  async chamferLines(
+    idA: string,
+    idB: string,
+    distAMm: number,
+    distBMm: number,
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'chamfer_lines', id_a: idA, id_b: idB, dist_a_mm: distAMm, dist_b_mm: distBMm }, source, `Chamfer ${distAMm.toFixed(1)}×${distBMm.toFixed(1)}`),
+      ),
+    });
+    return res.state;
+  },
+
+  async snapQuery(cursor: { x: number; y: number }, radiusMm: number) {
+    return requestJson<{ snap: { point: { x: number; y: number }; kind: string; entity_id?: string | null } | null }>(
+      '/api/snap',
+      {
+        method: 'POST',
+        body: JSON.stringify({ cursor, radius_mm: radiusMm }),
+      },
+    );
   },
 };

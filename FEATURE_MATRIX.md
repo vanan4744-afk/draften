@@ -44,10 +44,10 @@
 
 | ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
 |---|---|---|---|---|
-| F-101 | Garis, polylines, konstruksi, ray, xline, multi-line | 2 | belum | `f64` |
-| F-102 | Lingkaran, busur (arc), elips, poligon, spline (NURBS 2D) | 2 | belum | |
-| F-103 | Object snap lengkap (endpoint, midpoint, center, quadrant, intersection, tangent, perpendicular, nearest, grid) & ortho/polar tracking | 2 | belum | |
-| F-104 | Alat modifikasi: move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer, break, join, array | 2 | belum | Via Command Bus |
+| F-101 | Garis, polylines, konstruksi, ray, xline, multi-line | 2A | sebagian | Garis & Polyline (buka/tutup, `f64`) teruji via UI/CLI/Command Bus; *ray*, *xline*, *construction line*, & *multi-line* belum |
+| F-102 | Lingkaran, busur (arc), elips, poligon, spline (NURBS 2D) | 2A | sebagian | Lingkaran, Arc, Elips, Poligon beraturan, & Spline Catmull-Rom teruji di E2E; bobot/knot *NURBS rasional* belum |
+| F-103 | Object snap lengkap (endpoint, midpoint, center, quadrant, intersection, tangent, perpendicular, nearest, grid) & ortho/polar tracking | 2A | sebagian | `Endpoint`, `Midpoint`, `Center`, `Quadrant`, `Intersection`, `Nearest`, Grid Snap + `Ortho (F8)` & `Polar (F10)` teruji via `/api/snap` & UI; *tangent*/*perpendicular* snap belum |
+| F-104 | Alat modifikasi: move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer, break, join, array | 2A | sebagian | 10 tool (`move`, `copy`, `rotate`, `scale`, `mirror`, `offset`, `trim`, `extend`, `fillet`, `chamfer`) teruji via Command Bus + Undo/Redo atomik; `break`, `join`, `array` belum |
 | F-105 | Manajemen layer (warna, tipe garis, ketebalan, lock, freeze, hide, filter, group) | 2 | belum | |
 | F-106 | Blok & blok berparameter/dinamis, atribut, referensi eksternal (XRef) | 2 | belum | |
 | F-107 | Dimensi lengkap (linear, aligned, angular, radius, diameter, ordinate, leader, baseline, chain) & dimension style | 2 | belum | ISO/SNI/ANSI |
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (akhir Tahap 1C): **20 / 136 fitur** berstatus `teruji`, **7 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`), **109 / 136** `belum` — menunggu persetujuan masuk **Tahap 2**.*
+*Ringkasan progres saat ini (akhir Tahap 2A): **20 / 136 fitur** berstatus `teruji`, **11 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`, `F-102`, `F-103`, `F-104`), **105 / 136** `belum` — menunggu persetujuan masuk **Tahap 2B**.*

@@ -68,6 +68,42 @@ export const ICON_PATHS: Record<string, string> = {
     '<rect x="3" y="8" width="18" height="8" rx="1"/><line x1="7" y1="8" x2="7" y2="11.5"/><line x1="11" y1="8" x2="11" y2="13"/><line x1="15" y1="8" x2="15" y2="11.5"/>',
   spark:
     '<path d="M12 3l1.9 5.5L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.5z"/>',
+  polyline:
+    '<polyline points="4,17 9,7 15,15 20,6"/><circle cx="4" cy="17" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="7" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.4" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="1.4" fill="currentColor" stroke="none"/>',
+  arc:
+    '<path d="M5 17a9 9 0 0 1 14-7"/><circle cx="5" cy="17" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="10" r="1.4" fill="currentColor" stroke="none"/>',
+  ellipse:
+    '<ellipse cx="12" cy="12" rx="9" ry="5.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
+  polygon:
+    '<polygon points="12,3.5 19.4,7.8 19.4,16.2 12,20.5 4.6,16.2 4.6,7.8"/>',
+  spline:
+    '<path d="M4 17C7 5 17 19 20 7"/><circle cx="4" cy="17" r="1.3" fill="currentColor" stroke="none"/><circle cx="20" cy="7" r="1.3" fill="currentColor" stroke="none"/>',
+  move:
+    '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+  copy:
+    '<rect x="8" y="8" width="11" height="11" rx="1"/><path d="M16 8V5H5v11h3"/>',
+  rotate:
+    '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><polyline points="16 4 20 6 18 10"/>',
+  scale:
+    '<rect x="4" y="10" width="8" height="10" rx="1"/><path d="M12 10l8-6M15 4h5v5"/>',
+  mirror:
+    '<line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2.5 2.5"/><polygon points="4,17 9,7 9,17"/><polygon points="20,17 15,7 15,17"/>',
+  offset:
+    '<path d="M5 17L17 5"/><path d="M9 20L20 9" stroke-dasharray="3 2"/>',
+  trim:
+    '<line x1="4" y1="18" x2="13" y2="9"/><line x1="14" y1="8" x2="20" y2="2" stroke-dasharray="2.5 2.5"/><line x1="8" y1="4" x2="19" y2="15"/>',
+  extend:
+    '<line x1="4" y1="18" x2="11" y2="11"/><line x1="11" y1="11" x2="16" y2="6" stroke-dasharray="2.5 2"/><line x1="16" y1="3" x2="16" y2="19"/>',
+  fillet:
+    '<path d="M5 19V11a6 6 0 0 1 6-6h8"/><path d="M5 11V5h6" stroke-dasharray="2 2"/>',
+  chamfer:
+    '<path d="M5 19V11l6-6h8"/><path d="M5 11V5h6" stroke-dasharray="2 2"/>',
+  osnap:
+    '<rect x="6" y="6" width="12" height="12"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>',
+  ortho:
+    '<path d="M5 19V5M5 19h14"/><rect x="5" y="15" width="4" height="4"/>',
+  polar:
+    '<path d="M5 19h14M5 19L15 5"/><path d="M11 19a6 6 0 0 0-2.5-4.9"/>',
 };
 
 export function renderIcon(name: keyof typeof ICON_PATHS, role: IconRole = 'mono', size = 20): string {

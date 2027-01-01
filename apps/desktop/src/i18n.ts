@@ -36,10 +36,28 @@ export interface Translations {
   tools: {
     select: string;
     line: string;
+    polyline: string;
     circle: string;
+    arc: string;
+    ellipse: string;
+    polygon: string;
+    spline: string;
+    move: string;
+    copy: string;
+    rotate: string;
+    scale: string;
+    mirror: string;
+    offset: string;
+    trim: string;
+    extend: string;
+    fillet: string;
+    chamfer: string;
     delete: string;
     grid: string;
     snap: string;
+    osnap: string;
+    ortho: string;
+    polar: string;
     resetView: string;
     iso: string;
     top: string;
@@ -157,10 +175,28 @@ export const I18N: Record<Locale, Translations> = {
     tools: {
       select: 'Pilih / Geser',
       line: 'Garis',
+      polyline: 'Polyline',
       circle: 'Lingkaran',
+      arc: 'Busur',
+      ellipse: 'Elips',
+      polygon: 'Poligon',
+      spline: 'Spline',
+      move: 'Geser',
+      copy: 'Salin',
+      rotate: 'Putar',
+      scale: 'Skala',
+      mirror: 'Cermin',
+      offset: 'Offset',
+      trim: 'Trim',
+      extend: 'Extend',
+      fillet: 'Fillet',
+      chamfer: 'Chamfer',
       delete: 'Hapus',
       grid: 'Grid',
       snap: 'Snap Grid',
+      osnap: 'OSNAP',
+      ortho: 'Ortho',
+      polar: 'Polar',
       resetView: 'Pas Layar',
       iso: 'Isometrik',
       top: 'Atas',
@@ -294,10 +330,28 @@ export const I18N: Record<Locale, Translations> = {
     tools: {
       select: 'Select / Pan',
       line: 'Line',
+      polyline: 'Polyline',
       circle: 'Circle',
+      arc: 'Arc',
+      ellipse: 'Ellipse',
+      polygon: 'Polygon',
+      spline: 'Spline',
+      move: 'Move',
+      copy: 'Copy',
+      rotate: 'Rotate',
+      scale: 'Scale',
+      mirror: 'Mirror',
+      offset: 'Offset',
+      trim: 'Trim',
+      extend: 'Extend',
+      fillet: 'Fillet',
+      chamfer: 'Chamfer',
       delete: 'Delete',
       grid: 'Grid',
       snap: 'Grid Snap',
+      osnap: 'OSNAP',
+      ortho: 'Ortho',
+      polar: 'Polar',
       resetView: 'Fit View',
       iso: 'Isometric',
       top: 'Top',

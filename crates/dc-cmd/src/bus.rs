@@ -5,6 +5,10 @@
 
 use crate::command::{CommandEnvelope, CommandOutcome, CommandPayload, CommandSource};
 use crate::macro_log::{MacroRecorder, MacroScript};
+use crate::modify::{
+    compute_chamfer_lines, compute_extend_line, compute_fillet_lines, compute_offset,
+    compute_trim_line, ModifyError,
+};
 use dc_doc::{
     DocError, Document, Entity, EntityId, EntityKind, Layer, LayerId, PaperOrientation, PaperSize,
     ProjectionAngle,
@@ -16,6 +20,10 @@ use thiserror::Error;
 pub enum CommandError {
     #[error("document error: {0}")]
     Document(#[from] DocError),
+    #[error("geometry error: {0}")]
+    Geometry(#[from] dc_doc::GeometryError),
+    #[error("modify error: {0}")]
+    Modify(#[from] ModifyError),
     #[error("a preview transaction is already active")]
     PreviewAlreadyActive,
     #[error("no preview transaction is active")]
@@ -41,6 +49,7 @@ pub enum CommandError {
 enum InverseAction {
     RemoveEntity(EntityId),
     RestoreEntity(Entity),
+    Batch(Vec<InverseAction>),
     RemoveLayer(LayerId),
     RestoreDisplayUnit(DisplayUnit),
     RestorePaper {
@@ -404,6 +413,184 @@ fn apply_payload(
             created_entity = Some(entity.id);
             InverseAction::RemoveEntity(entity.id)
         }
+        CommandPayload::AddEntity2D {
+            id,
+            layer_id,
+            kind,
+            rationale,
+        } => {
+            let target_layer = layer_id.unwrap_or(doc.active_layer_id);
+            let entity =
+                doc.insert_entity_raw(*id, target_layer, kind.clone(), rationale.clone())?;
+            created_entity = Some(entity.id);
+            InverseAction::RemoveEntity(entity.id)
+        }
+        CommandPayload::MoveEntity { id, dx_mm, dy_mm } => {
+            let cur = doc.get_entity(*id).ok_or(DocError::EntityNotFound)?;
+            let next_kind = cur.kind.translated(*dx_mm, *dy_mm)?;
+            let prev = doc.replace_entity_raw(*id, next_kind)?;
+            InverseAction::RestoreEntity(prev)
+        }
+        CommandPayload::CopyEntity {
+            source_id,
+            new_id,
+            dx_mm,
+            dy_mm,
+        } => {
+            let src = doc
+                .get_entity(*source_id)
+                .ok_or(DocError::EntityNotFound)?
+                .clone();
+            let next_kind = src.kind.translated(*dx_mm, *dy_mm)?;
+            let inserted =
+                doc.insert_entity_raw(*new_id, src.layer_id, next_kind, src.rationale)?;
+            created_entity = Some(inserted.id);
+            InverseAction::RemoveEntity(inserted.id)
+        }
+        CommandPayload::RotateEntity {
+            id,
+            pivot,
+            angle_rad,
+        } => {
+            let cur = doc.get_entity(*id).ok_or(DocError::EntityNotFound)?;
+            let next_kind = cur.kind.rotated(*pivot, *angle_rad)?;
+            let prev = doc.replace_entity_raw(*id, next_kind)?;
+            InverseAction::RestoreEntity(prev)
+        }
+        CommandPayload::ScaleEntity { id, pivot, factor } => {
+            let cur = doc.get_entity(*id).ok_or(DocError::EntityNotFound)?;
+            let next_kind = cur.kind.scaled(*pivot, *factor)?;
+            let prev = doc.replace_entity_raw(*id, next_kind)?;
+            InverseAction::RestoreEntity(prev)
+        }
+        CommandPayload::MirrorEntity {
+            id,
+            axis_a,
+            axis_b,
+            keep_source,
+            new_id,
+        } => {
+            let src = doc.get_entity(*id).ok_or(DocError::EntityNotFound)?.clone();
+            let mirrored_kind = src.kind.mirrored(*axis_a, *axis_b)?;
+            if *keep_source {
+                let inserted =
+                    doc.insert_entity_raw(*new_id, src.layer_id, mirrored_kind, src.rationale)?;
+                created_entity = Some(inserted.id);
+                InverseAction::RemoveEntity(inserted.id)
+            } else {
+                let prev = doc.replace_entity_raw(*id, mirrored_kind)?;
+                InverseAction::RestoreEntity(prev)
+            }
+        }
+        CommandPayload::OffsetEntity {
+            source_id,
+            new_id,
+            distance_mm,
+            side_point,
+        } => {
+            let src = doc
+                .get_entity(*source_id)
+                .ok_or(DocError::EntityNotFound)?
+                .clone();
+            let next_kind = compute_offset(&src.kind, *distance_mm, *side_point)?;
+            let inserted = doc.insert_entity_raw(*new_id, src.layer_id, next_kind, None)?;
+            created_entity = Some(inserted.id);
+            InverseAction::RemoveEntity(inserted.id)
+        }
+        CommandPayload::TrimEntity {
+            target_id,
+            cutter_id,
+            click_point,
+        } => {
+            let target = doc
+                .get_entity(*target_id)
+                .ok_or(DocError::EntityNotFound)?
+                .kind
+                .clone();
+            let cutter = doc
+                .get_entity(*cutter_id)
+                .ok_or(DocError::EntityNotFound)?
+                .kind
+                .clone();
+            let trimmed = compute_trim_line(&target, &cutter, *click_point)?;
+            let prev = doc.replace_entity_raw(*target_id, trimmed)?;
+            InverseAction::RestoreEntity(prev)
+        }
+        CommandPayload::ExtendEntity {
+            target_id,
+            boundary_id,
+            click_point,
+        } => {
+            let target = doc
+                .get_entity(*target_id)
+                .ok_or(DocError::EntityNotFound)?
+                .kind
+                .clone();
+            let boundary = doc
+                .get_entity(*boundary_id)
+                .ok_or(DocError::EntityNotFound)?
+                .kind
+                .clone();
+            let extended = compute_extend_line(&target, &boundary, *click_point)?;
+            let prev = doc.replace_entity_raw(*target_id, extended)?;
+            InverseAction::RestoreEntity(prev)
+        }
+        CommandPayload::FilletLines {
+            id_a,
+            id_b,
+            radius_mm,
+            arc_id,
+        } => {
+            let ent_a = doc
+                .get_entity(*id_a)
+                .ok_or(DocError::EntityNotFound)?
+                .clone();
+            let ent_b = doc
+                .get_entity(*id_b)
+                .ok_or(DocError::EntityNotFound)?
+                .clone();
+            let (new_a, new_b, arc_opt) =
+                compute_fillet_lines(&ent_a.kind, &ent_b.kind, *radius_mm)?;
+            let prev_a = doc.replace_entity_raw(*id_a, new_a)?;
+            let prev_b = doc.replace_entity_raw(*id_b, new_b)?;
+            let mut batch = vec![
+                InverseAction::RestoreEntity(prev_a),
+                InverseAction::RestoreEntity(prev_b),
+            ];
+            if let Some(arc_kind) = arc_opt {
+                let inserted = doc.insert_entity_raw(*arc_id, ent_a.layer_id, arc_kind, None)?;
+                created_entity = Some(inserted.id);
+                batch.push(InverseAction::RemoveEntity(inserted.id));
+            }
+            InverseAction::Batch(batch)
+        }
+        CommandPayload::ChamferLines {
+            id_a,
+            id_b,
+            dist_a_mm,
+            dist_b_mm,
+            chamfer_id,
+        } => {
+            let ent_a = doc
+                .get_entity(*id_a)
+                .ok_or(DocError::EntityNotFound)?
+                .clone();
+            let ent_b = doc
+                .get_entity(*id_b)
+                .ok_or(DocError::EntityNotFound)?
+                .clone();
+            let (new_a, new_b, bevel) =
+                compute_chamfer_lines(&ent_a.kind, &ent_b.kind, *dist_a_mm, *dist_b_mm)?;
+            let prev_a = doc.replace_entity_raw(*id_a, new_a)?;
+            let prev_b = doc.replace_entity_raw(*id_b, new_b)?;
+            let inserted = doc.insert_entity_raw(*chamfer_id, ent_a.layer_id, bevel, None)?;
+            created_entity = Some(inserted.id);
+            InverseAction::Batch(vec![
+                InverseAction::RestoreEntity(prev_a),
+                InverseAction::RestoreEntity(prev_b),
+                InverseAction::RemoveEntity(inserted.id),
+            ])
+        }
         CommandPayload::DeleteEntity { id } => {
             let removed = doc.remove_entity_raw(*id)?;
             InverseAction::RestoreEntity(removed)
@@ -469,6 +656,11 @@ fn apply_inverse(doc: &mut Document, inverse: &InverseAction) -> Result<(), Comm
         InverseAction::RestoreEntity(entity) => {
             doc.entities.insert(entity.id, entity.clone());
             doc.touch();
+        }
+        InverseAction::Batch(actions) => {
+            for act in actions.iter().rev() {
+                apply_inverse(doc, act)?;
+            }
         }
         InverseAction::RemoveLayer(id) => {
             let _layer: Layer = doc.remove_layer_raw(*id)?;

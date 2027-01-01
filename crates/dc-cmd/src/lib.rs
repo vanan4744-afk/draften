@@ -3,10 +3,14 @@
 pub mod bus;
 pub mod command;
 pub mod macro_log;
+pub mod modify;
+pub mod osnap;
 
 pub use bus::{CommandBus, CommandError};
 pub use command::{CommandEnvelope, CommandOutcome, CommandPayload, CommandSource};
 pub use macro_log::{MacroError, MacroRecorder, MacroScript, MACRO_FORMAT_VERSION};
+pub use modify::ModifyError;
+pub use osnap::{find_osnap, OsnapConfig, SnapCandidate, SnapKind};
 
 #[cfg(test)]
 mod tests {
@@ -188,6 +192,252 @@ mod tests {
             bus.undo()?;
         }
         assert_eq!(bus.committed_document().entity_count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn stage_2a_modify_tools_and_atomic_undo_work() -> Result<(), Box<dyn std::error::Error>> {
+        use dc_doc::EntityKind;
+        use dc_math::approx_eq_tol;
+
+        let mut bus = CommandBus::new(Document::new("Modify 2A"));
+        let id_a = EntityId::new();
+        let id_b = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddLine2D {
+                id: id_a,
+                layer_id: None,
+                start: Point2::new(0.0, 0.0)?,
+                end: Point2::new(100.0, 0.0)?,
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddLine2D {
+                id: id_b,
+                layer_id: None,
+                start: Point2::new(0.0, 0.0)?,
+                end: Point2::new(0.0, 100.0)?,
+                rationale: None,
+            },
+        ))?;
+
+        // Fillet corner with R=10 -> creates tangent arc + trims both lines in 1 undo step
+        let fillet_arc = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::FilletLines {
+                id_a,
+                id_b,
+                radius_mm: 10.0,
+                arc_id: fillet_arc,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 3);
+        let arc_ent = bus
+            .committed_document()
+            .get_entity(fillet_arc)
+            .ok_or("missing arc")?;
+        assert!(
+            matches!(arc_ent.kind, EntityKind::Arc2D { radius_mm, .. } if approx_eq_tol(radius_mm, 10.0, 1e-6))
+        );
+        bus.undo()?;
+        assert_eq!(bus.committed_document().entity_count(), 2);
+
+        // Chamfer 15x15
+        let bevel_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::ChamferLines {
+                id_a,
+                id_b,
+                dist_a_mm: 15.0,
+                dist_b_mm: 15.0,
+                chamfer_id: bevel_id,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 3);
+        bus.undo()?;
+        assert_eq!(bus.committed_document().entity_count(), 2);
+
+        // Copy + Move + Rotate + Scale + Mirror + Offset
+        let copy_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::CopyEntity {
+                source_id: id_a,
+                new_id: copy_id,
+                dx_mm: 0.0,
+                dy_mm: 20.0,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::MoveEntity {
+                id: copy_id,
+                dx_mm: 10.0,
+                dy_mm: 5.0,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::RotateEntity {
+                id: copy_id,
+                pivot: Point2::new(10.0, 25.0)?,
+                angle_rad: std::f64::consts::FRAC_PI_2,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::ScaleEntity {
+                id: copy_id,
+                pivot: Point2::new(10.0, 25.0)?,
+                factor: 0.5,
+            },
+        ))?;
+        let mir_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::MirrorEntity {
+                id: copy_id,
+                axis_a: Point2::ORIGIN,
+                axis_b: Point2::new(0.0, 100.0)?,
+                keep_source: true,
+                new_id: mir_id,
+            },
+        ))?;
+        let off_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::OffsetEntity {
+                source_id: id_a,
+                new_id: off_id,
+                distance_mm: 12.0,
+                side_point: Point2::new(50.0, 50.0)?,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 5);
+
+        // Trim & Extend on crossing lines
+        let cross_h = EntityId::new();
+        let cross_v = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::AddLine2D {
+                id: cross_h,
+                layer_id: None,
+                start: Point2::new(200.0, 0.0)?,
+                end: Point2::new(300.0, 0.0)?,
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::AddLine2D {
+                id: cross_v,
+                layer_id: None,
+                start: Point2::new(250.0, -50.0)?,
+                end: Point2::new(250.0, 50.0)?,
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::TrimEntity {
+                target_id: cross_h,
+                cutter_id: cross_v,
+                click_point: Point2::new(295.0, 0.0)?,
+            },
+        ))?;
+        let trimmed = bus
+            .committed_document()
+            .get_entity(cross_h)
+            .ok_or("missing trimmed")?;
+        assert!(
+            matches!(trimmed.kind, EntityKind::Line2D { end, .. } if approx_eq_tol(end.x, 250.0, 1e-6))
+        );
+
+        // Extend back to a boundary at x=320
+        let bound = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::AddLine2D {
+                id: bound,
+                layer_id: None,
+                start: Point2::new(320.0, -50.0)?,
+                end: Point2::new(320.0, 50.0)?,
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::ExtendEntity {
+                target_id: cross_h,
+                boundary_id: bound,
+                click_point: Point2::new(249.0, 0.0)?,
+            },
+        ))?;
+        let extended = bus
+            .committed_document()
+            .get_entity(cross_h)
+            .ok_or("missing extended")?;
+        assert!(
+            matches!(extended.kind, EntityKind::Line2D { end, .. } if approx_eq_tol(end.x, 320.0, 1e-6))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn osnap_detects_endpoint_midpoint_center_and_intersection(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut bus = CommandBus::new(Document::new("OSNAP Test"));
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddLine2D {
+                id: EntityId::new(),
+                layer_id: None,
+                start: Point2::new(0.0, 0.0)?,
+                end: Point2::new(100.0, 0.0)?,
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddLine2D {
+                id: EntityId::new(),
+                layer_id: None,
+                start: Point2::new(50.0, -40.0)?,
+                end: Point2::new(50.0, 40.0)?,
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddCircle2D {
+                id: EntityId::new(),
+                layer_id: None,
+                center: Point2::new(150.0, 20.0)?,
+                radius_mm: 15.0,
+                rationale: None,
+            },
+        ))?;
+
+        let cfg = OsnapConfig::default();
+        let doc = bus.committed_document();
+
+        let ep = find_osnap(doc, Point2::new(2.0, 1.0)?, 6.0, cfg).ok_or("no endpoint")?;
+        assert_eq!(ep.kind, SnapKind::Endpoint);
+
+        let ix = find_osnap(doc, Point2::new(51.0, 1.0)?, 6.0, cfg).ok_or("no intersection")?;
+        assert_eq!(ix.kind, SnapKind::Intersection);
+
+        let ctr = find_osnap(doc, Point2::new(149.0, 21.0)?, 6.0, cfg).ok_or("no center")?;
+        assert_eq!(ctr.kind, SnapKind::Center);
+
+        let quad = find_osnap(doc, Point2::new(164.0, 20.5)?, 6.0, cfg).ok_or("no quadrant")?;
+        assert_eq!(quad.kind, SnapKind::Quadrant);
         Ok(())
     }
 }

@@ -1,6 +1,7 @@
 import type {
   DisplayUnit,
   RenderScene,
+  SnapCandidate,
   ThemeTokens,
   ToolId,
   ViewPreset,
@@ -10,8 +11,10 @@ import { formatMm } from './types';
 export interface ViewportCallbacks {
   onCommitLine: (x1: number, y1: number, x2: number, y2: number) => void;
   onCommitCircle: (cx: number, cy: number, radiusMm: number) => void;
+  onCommitEntity: (kind: Record<string, unknown>, label: string) => void;
+  onModifyClick: (entityId: string | null, worldPoint: { x: number; y: number }) => void;
   onClickEntity: (entityId: string | null) => void;
-  onCursorMove: (wx: number, wy: number, wz: number) => void;
+  onCursorMove: (wx: number, wy: number, wz: number, snapLabel?: string) => void;
   onViewChange: (preset: ViewPreset) => void;
 }
 
@@ -70,10 +73,25 @@ interface FaceHitRegion {
   points: Array<[number, number]>;
 }
 
+const DRAW_TOOLS = new Set<ToolId>(['line', 'polyline', 'circle', 'arc', 'ellipse', 'polygon', 'spline']);
+const MODIFY_TOOLS = new Set<ToolId>([
+  'move',
+  'copy',
+  'rotate',
+  'scale',
+  'mirror',
+  'offset',
+  'trim',
+  'extend',
+  'fillet',
+  'chamfer',
+]);
+
 /**
  * Interactive high-DPI Drafting Viewport rendering exact origin-relative `f32`
  * vertex segments emitted by Rust `dc-render`, complete with isometric/ortho grid,
- * clickable ViewCube (`TOP`/`FRONT`/`RIGHT`), and live Z-up coordinate triad.
+ * OSNAP markers, Ortho/Polar guides, clickable ViewCube (`TOP`/`FRONT`/`RIGHT`),
+ * and live Z-up coordinate triad.
  */
 export class DraftingViewport {
   private readonly canvas: HTMLCanvasElement;
@@ -86,9 +104,13 @@ export class DraftingViewport {
   private viewPreset: ViewPreset = 'iso';
   private showGrid = true;
   private snapEnabled = true;
+  private osnapEnabled = true;
+  private orthoEnabled = false;
+  private polarEnabled = true;
   private readonly snapStepMm = 10;
   private tool: ToolId = 'select';
   private selectedEntityId: string | null = null;
+  private secondaryEntityId: string | null = null;
   private previewActive = false;
 
   // Camera state (in pixels per mm & screen pan offset)
@@ -105,7 +127,11 @@ export class DraftingViewport {
   private lastPointerY = 0;
   private isPanning = false;
   private anchorWorld: { x: number; y: number } | null = null;
+  private multiPoints: Array<{ x: number; y: number }> = [];
+  private arcRadiusPt: { x: number; y: number } | null = null;
   private hoverWorld: { x: number; y: number } = { x: 0, y: 0 };
+  private activeSnap: SnapCandidate | null = null;
+  private snapQueryBusy = false;
   private hoveredCubeFace: ViewPreset | null = null;
   private cubeRegions: FaceHitRegion[] = [];
   private activePointers = new Map<number, { x: number; y: number }>();
@@ -153,12 +179,58 @@ export class DraftingViewport {
   public setTool(tool: ToolId): void {
     this.tool = tool;
     this.anchorWorld = null;
-    this.canvas.style.cursor =
-      tool === 'line' || tool === 'circle'
-        ? 'crosshair'
-        : tool === 'delete'
-          ? 'not-allowed'
+    this.arcRadiusPt = null;
+    this.multiPoints = [];
+    this.canvas.style.cursor = DRAW_TOOLS.has(tool)
+      ? 'crosshair'
+      : tool === 'delete'
+        ? 'not-allowed'
+        : MODIFY_TOOLS.has(tool)
+          ? 'cell'
           : 'grab';
+    this.scheduleRender();
+  }
+
+  public finishMultiPoint(): void {
+    if (this.tool === 'polyline' && this.multiPoints.length >= 2) {
+      const pts = this.multiPoints.slice();
+      this.multiPoints = [];
+      this.anchorWorld = null;
+      this.callbacks.onCommitEntity(
+        { type: 'polyline2_d', points: pts, closed: false },
+        `Polyline (${pts.length} pts)`,
+      );
+      this.scheduleRender();
+    } else if (this.tool === 'spline' && this.multiPoints.length >= 2) {
+      const pts = this.multiPoints.slice();
+      this.multiPoints = [];
+      this.anchorWorld = null;
+      this.callbacks.onCommitEntity(
+        { type: 'spline2_d', control_points: pts, closed: false },
+        `Spline (${pts.length} pts)`,
+      );
+      this.scheduleRender();
+    }
+  }
+
+  public setOsnapEnabled(enabled: boolean): void {
+    this.osnapEnabled = enabled;
+    if (!enabled) this.activeSnap = null;
+    this.scheduleRender();
+  }
+
+  public setOrthoEnabled(enabled: boolean): void {
+    this.orthoEnabled = enabled;
+    this.scheduleRender();
+  }
+
+  public setPolarEnabled(enabled: boolean): void {
+    this.polarEnabled = enabled;
+    this.scheduleRender();
+  }
+
+  public setSecondaryEntity(id: string | null): void {
+    this.secondaryEntityId = id;
     this.scheduleRender();
   }
 
@@ -353,6 +425,7 @@ export class DraftingViewport {
 
     for (const seg of this.scene.segments) {
       const isSelected = seg.entity_id === this.selectedEntityId;
+      const isSecondary = seg.entity_id === this.secondaryEntityId;
       const [x1, y1] = this.project(seg.start_gpu[0], seg.start_gpu[1], seg.start_gpu[2]);
       const [x2, y2] = this.project(seg.end_gpu[0], seg.end_gpu[1], seg.end_gpu[2]);
 
@@ -362,6 +435,9 @@ export class DraftingViewport {
       if (isSelected) {
         ctx.strokeStyle = this.tokens.highlight;
         ctx.lineWidth = 2.8;
+      } else if (isSecondary) {
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = 2.6;
       } else if (this.previewActive) {
         ctx.strokeStyle = this.tokens.highlight;
         ctx.lineWidth = 1.8;
@@ -374,22 +450,107 @@ export class DraftingViewport {
     }
   }
 
-  private drawActivePreview(ctx: CanvasRenderingContext2D): void {
-    if ((this.tool !== 'line' && this.tool !== 'circle') || !this.anchorWorld) {
-      // Show snap reticle when drawing
-      if (this.tool === 'line' || this.tool === 'circle') {
-        const [hx, hy] = this.project(this.hoverWorld.x, this.hoverWorld.y, 0);
+  private drawOsnapMarker(ctx: CanvasRenderingContext2D): void {
+    if (!this.osnapEnabled || !this.activeSnap) return;
+    const [sx, sy] = this.project(this.activeSnap.point.x, this.activeSnap.point.y, 0);
+    ctx.save();
+    ctx.strokeStyle = '#16A34A';
+    ctx.fillStyle = '#16A34A';
+    ctx.lineWidth = 1.8;
+
+    const r = 6;
+    switch (this.activeSnap.kind) {
+      case 'endpoint':
+        ctx.strokeRect(sx - r, sy - r, r * 2, r * 2);
+        break;
+      case 'midpoint':
         ctx.beginPath();
-        ctx.strokeStyle = this.tokens.highlight;
-        ctx.lineWidth = 1.25;
-        ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+        ctx.moveTo(sx, sy - r - 1);
+        ctx.lineTo(sx + r + 1, sy + r);
+        ctx.lineTo(sx - r - 1, sy + r);
+        ctx.closePath();
         ctx.stroke();
-      }
-      return;
+        break;
+      case 'center':
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'quadrant':
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - r - 1);
+        ctx.lineTo(sx + r + 1, sy);
+        ctx.lineTo(sx, sy + r + 1);
+        ctx.lineTo(sx - r - 1, sy);
+        ctx.closePath();
+        ctx.stroke();
+        break;
+      case 'intersection':
+        ctx.beginPath();
+        ctx.moveTo(sx - r, sy - r);
+        ctx.lineTo(sx + r, sy + r);
+        ctx.moveTo(sx + r, sy - r);
+        ctx.lineTo(sx - r, sy + r);
+        ctx.stroke();
+        break;
+      default:
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+        ctx.stroke();
     }
+
+    ctx.font = '700 9.5px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(this.activeSnap.kind.toUpperCase(), sx + 9, sy - 9);
+    ctx.restore();
+  }
+
+  private applyConstraints(raw: { x: number; y: number }): { x: number; y: number } {
+    if (this.osnapEnabled && this.activeSnap) {
+      return { ...this.activeSnap.point };
+    }
+    if (!this.anchorWorld) return raw;
+    if (this.orthoEnabled) {
+      const dx = Math.abs(raw.x - this.anchorWorld.x);
+      const dy = Math.abs(raw.y - this.anchorWorld.y);
+      return dx >= dy
+        ? { x: raw.x, y: this.anchorWorld.y }
+        : { x: this.anchorWorld.x, y: raw.y };
+    }
+    if (this.polarEnabled) {
+      const dx = raw.x - this.anchorWorld.x;
+      const dy = raw.y - this.anchorWorld.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-3) {
+        const step = Math.PI / 4; // 45° polar tracking
+        const ang = Math.atan2(dy, dx);
+        const snapped = Math.round(ang / step) * step;
+        if (Math.abs(ang - snapped) < 0.14) {
+          return {
+            x: this.anchorWorld.x + len * Math.cos(snapped),
+            y: this.anchorWorld.y + len * Math.sin(snapped),
+          };
+        }
+      }
+    }
+    return raw;
+  }
+
+  private drawActivePreview(ctx: CanvasRenderingContext2D): void {
+    this.drawOsnapMarker(ctx);
+    if (!DRAW_TOOLS.has(this.tool)) return;
 
     const a = this.anchorWorld;
     const b = this.hoverWorld;
+    if (!a) {
+      const [hx, hy] = this.project(b.x, b.y, 0);
+      ctx.beginPath();
+      ctx.strokeStyle = this.tokens.highlight;
+      ctx.lineWidth = 1.25;
+      ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      return;
+    }
+
     ctx.save();
     ctx.strokeStyle = this.tokens.highlight;
     ctx.lineWidth = 1.8;
@@ -397,17 +558,26 @@ export class DraftingViewport {
 
     let labelText = '';
     const [bx, by] = this.project(b.x, b.y, 0);
-    if (this.tool === 'line') {
-      const [ax, ay] = this.project(a.x, a.y, 0);
+    if (this.tool === 'line' || this.tool === 'polyline' || this.tool === 'spline') {
       ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
+      if (this.multiPoints.length > 0) {
+        this.multiPoints.forEach((pt, idx) => {
+          const [px, py] = this.project(pt.x, pt.y, 0);
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.lineTo(bx, by);
+      } else {
+        const [ax, ay] = this.project(a.x, a.y, 0);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
       ctx.stroke();
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       labelText = `L = ${formatMm(len, this.displayUnit, 2)}`;
-    } else if (this.tool === 'circle') {
+    } else if (this.tool === 'circle' || this.tool === 'polygon') {
       const radius = Math.hypot(b.x - a.x, b.y - a.y);
-      const segs = 48;
+      const segs = this.tool === 'polygon' ? 6 : 48;
       ctx.beginPath();
       for (let i = 0; i <= segs; i++) {
         const ang = (i * Math.PI * 2) / segs;
@@ -421,6 +591,41 @@ export class DraftingViewport {
       }
       ctx.stroke();
       labelText = `R = ${formatMm(radius, this.displayUnit, 2)}`;
+    } else if (this.tool === 'ellipse') {
+      const rx = Math.max(1, Math.abs(b.x - a.x));
+      const ry = Math.max(1, Math.abs(b.y - a.y));
+      ctx.beginPath();
+      for (let i = 0; i <= 48; i++) {
+        const ang = (i * Math.PI * 2) / 48;
+        const [px, py] = this.project(a.x + Math.cos(ang) * rx, a.y + Math.sin(ang) * ry, 0);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      labelText = `${rx.toFixed(0)} × ${ry.toFixed(0)}`;
+    } else if (this.tool === 'arc') {
+      if (!this.arcRadiusPt) {
+        const [ax, ay] = this.project(a.x, a.y, 0);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        labelText = `R = ${formatMm(Math.hypot(b.x - a.x, b.y - a.y), this.displayUnit, 1)}`;
+      } else {
+        const r = Math.hypot(this.arcRadiusPt.x - a.x, this.arcRadiusPt.y - a.y);
+        const startA = Math.atan2(this.arcRadiusPt.y - a.y, this.arcRadiusPt.x - a.x);
+        const endA = Math.atan2(b.y - a.y, b.x - a.x);
+        const sweep = ((endA - startA) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) || Math.PI * 2;
+        ctx.beginPath();
+        for (let i = 0; i <= 32; i++) {
+          const ang = startA + (sweep * i) / 32;
+          const [px, py] = this.project(a.x + Math.cos(ang) * r, a.y + Math.sin(ang) * r, 0);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        labelText = `∠ ${((sweep * 180) / Math.PI).toFixed(1)}°`;
+      }
     }
     ctx.restore();
 
@@ -665,8 +870,39 @@ export class DraftingViewport {
         return;
       }
 
-      const world = this.unprojectToPlane(sx, sy);
-      if (this.tool === 'line' || this.tool === 'circle') {
+      const rawWorld = this.unprojectToPlane(sx, sy);
+      const world = this.applyConstraints(rawWorld);
+
+      if (DRAW_TOOLS.has(this.tool)) {
+        if (this.tool === 'polyline' || this.tool === 'spline') {
+          this.multiPoints.push(world);
+          this.anchorWorld = world;
+          this.hoverWorld = world;
+          this.scheduleRender();
+          return;
+        }
+        if (this.tool === 'arc') {
+          if (!this.anchorWorld) {
+            this.anchorWorld = world;
+          } else if (!this.arcRadiusPt) {
+            this.arcRadiusPt = world;
+          } else {
+            const c = this.anchorWorld;
+            const r = Math.hypot(this.arcRadiusPt.x - c.x, this.arcRadiusPt.y - c.y);
+            const sa = Math.atan2(this.arcRadiusPt.y - c.y, this.arcRadiusPt.x - c.x);
+            const ea = Math.atan2(world.y - c.y, world.x - c.x);
+            if (r > 1e-4) {
+              this.callbacks.onCommitEntity(
+                { type: 'arc2_d', center: c, radius_mm: r, start_angle_rad: sa, end_angle_rad: ea },
+                `Arc R=${r.toFixed(1)}`,
+              );
+            }
+            this.anchorWorld = null;
+            this.arcRadiusPt = null;
+          }
+          this.scheduleRender();
+          return;
+        }
         if (!this.anchorWorld) {
           this.anchorWorld = world;
           this.hoverWorld = world;
@@ -677,15 +913,38 @@ export class DraftingViewport {
             if (Math.hypot(world.x - a.x, world.y - a.y) > 1e-4) {
               this.callbacks.onCommitLine(a.x, a.y, world.x, world.y);
             }
-          } else {
+          } else if (this.tool === 'circle') {
             const radius = Math.hypot(world.x - a.x, world.y - a.y);
             if (radius > 1e-4) {
               this.callbacks.onCommitCircle(a.x, a.y, radius);
+            }
+          } else if (this.tool === 'ellipse') {
+            const rx = Math.abs(world.x - a.x);
+            const ry = Math.abs(world.y - a.y);
+            if (rx > 1e-4 && ry > 1e-4) {
+              this.callbacks.onCommitEntity(
+                { type: 'ellipse2_d', center: a, rx_mm: rx, ry_mm: ry, rotation_rad: 0 },
+                `Ellipse ${rx.toFixed(1)}×${ry.toFixed(1)}`,
+              );
+            }
+          } else if (this.tool === 'polygon') {
+            const r = Math.hypot(world.x - a.x, world.y - a.y);
+            if (r > 1e-4) {
+              this.callbacks.onCommitEntity(
+                { type: 'polygon2_d', center: a, radius_mm: r, sides: 6, rotation_rad: 0 },
+                `Polygon (6) R=${r.toFixed(1)}`,
+              );
             }
           }
           this.anchorWorld = null;
           this.scheduleRender();
         }
+        return;
+      }
+
+      if (MODIFY_TOOLS.has(this.tool)) {
+        const hit = this.hitEntity(sx, sy);
+        this.callbacks.onModifyClick(hit, world);
         return;
       }
 
@@ -708,6 +967,12 @@ export class DraftingViewport {
             this.canvas.style.cursor = 'grabbing';
           }
         }
+      }
+    });
+
+    this.canvas.addEventListener('dblclick', () => {
+      if (this.tool === 'polyline' || this.tool === 'spline') {
+        this.finishMultiPoint();
       }
     });
 
@@ -736,11 +1001,13 @@ export class DraftingViewport {
       if (prevHoverCube !== this.hoveredCubeFace) {
         this.canvas.style.cursor = this.hoveredCubeFace
           ? 'pointer'
-          : this.tool === 'line' || this.tool === 'circle'
+          : DRAW_TOOLS.has(this.tool)
             ? 'crosshair'
             : this.tool === 'delete'
               ? 'not-allowed'
-              : 'grab';
+              : MODIFY_TOOLS.has(this.tool)
+                ? 'cell'
+                : 'grab';
         this.scheduleRender();
       }
 
@@ -753,11 +1020,43 @@ export class DraftingViewport {
         return;
       }
 
-      const world = this.unprojectToPlane(sx, sy);
-      this.hoverWorld = world;
+      const rawWorld = this.unprojectToPlane(sx, sy);
       const origin = this.scene?.origin_offset_mm ?? { x: 0, y: 0, z: 0 };
-      this.callbacks.onCursorMove(origin.x + world.x, origin.y + world.y, origin.z);
-      if (this.tool === 'line' || this.tool === 'circle') {
+
+      // Async Rust OSNAP lookup when drawing/modifying
+      if (this.osnapEnabled && (DRAW_TOOLS.has(this.tool) || MODIFY_TOOLS.has(this.tool)) && !this.snapQueryBusy) {
+        this.snapQueryBusy = true;
+        const radiusMm = Math.max(6, 14 / this.zoom);
+        fetch('/api/snap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cursor: { x: origin.x + rawWorld.x, y: origin.y + rawWorld.y },
+            radius_mm: radiusMm,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { snap: SnapCandidate | null } | null) => {
+            this.activeSnap = data?.snap ?? null;
+            this.scheduleRender();
+          })
+          .catch(() => {
+            this.activeSnap = null;
+          })
+          .finally(() => {
+            this.snapQueryBusy = false;
+          });
+      }
+
+      const world = this.applyConstraints(rawWorld);
+      this.hoverWorld = world;
+      this.callbacks.onCursorMove(
+        origin.x + world.x,
+        origin.y + world.y,
+        origin.z,
+        this.activeSnap?.kind,
+      );
+      if (DRAW_TOOLS.has(this.tool)) {
         this.scheduleRender();
       }
     });

@@ -141,47 +141,117 @@ pub fn extract_scene(doc: &Document, circle_segments: usize) -> RenderScene {
         visible_entities += 1;
         let lineweight_mm = layer.lineweight_mm as f32;
 
-        match entity.kind {
+        let mut push_seg = |p0: dc_math::Point2, p1: dc_math::Point2| {
+            let s3 = Point3 {
+                x: p0.x,
+                y: p0.y,
+                z: 0.0,
+            };
+            let e3 = Point3 {
+                x: p1.x,
+                y: p1.y,
+                z: 0.0,
+            };
+            segments.push(RenderSegment {
+                entity_id: entity.id,
+                start_gpu: doc.origin.to_gpu_f32(s3),
+                end_gpu: doc.origin.to_gpu_f32(e3),
+                color: layer.color,
+                lineweight_mm,
+            });
+        };
+
+        match &entity.kind {
             EntityKind::Line2D { start, end } => {
-                let s3 = Point3 {
-                    x: start.x,
-                    y: start.y,
-                    z: 0.0,
-                };
-                let e3 = Point3 {
-                    x: end.x,
-                    y: end.y,
-                    z: 0.0,
-                };
-                segments.push(RenderSegment {
-                    entity_id: entity.id,
-                    start_gpu: doc.origin.to_gpu_f32(s3),
-                    end_gpu: doc.origin.to_gpu_f32(e3),
-                    color: layer.color,
-                    lineweight_mm,
-                });
+                push_seg(*start, *end);
             }
             EntityKind::Circle2D { center, radius_mm } => {
                 for i in 0..seg_count {
                     let a0 = (i as f64) * TAU / (seg_count as f64);
                     let a1 = ((i + 1) as f64) * TAU / (seg_count as f64);
-                    let p0 = Point3 {
-                        x: center.x + radius_mm * a0.cos(),
-                        y: center.y + radius_mm * a0.sin(),
-                        z: 0.0,
-                    };
-                    let p1 = Point3 {
-                        x: center.x + radius_mm * a1.cos(),
-                        y: center.y + radius_mm * a1.sin(),
-                        z: 0.0,
-                    };
-                    segments.push(RenderSegment {
-                        entity_id: entity.id,
-                        start_gpu: doc.origin.to_gpu_f32(p0),
-                        end_gpu: doc.origin.to_gpu_f32(p1),
-                        color: layer.color,
-                        lineweight_mm,
-                    });
+                    push_seg(
+                        dc_math::Point2 {
+                            x: center.x + radius_mm * a0.cos(),
+                            y: center.y + radius_mm * a0.sin(),
+                        },
+                        dc_math::Point2 {
+                            x: center.x + radius_mm * a1.cos(),
+                            y: center.y + radius_mm * a1.sin(),
+                        },
+                    );
+                }
+            }
+            EntityKind::Polyline2D { points, closed } => {
+                for w in points.windows(2) {
+                    push_seg(w[0], w[1]);
+                }
+                if *closed && points.len() >= 3 {
+                    push_seg(points[points.len() - 1], points[0]);
+                }
+            }
+            EntityKind::Arc2D {
+                center,
+                radius_mm,
+                start_angle_rad,
+                end_angle_rad,
+            } => {
+                let sweep = dc_math::ccw_sweep_rad(*start_angle_rad, *end_angle_rad);
+                let steps = ((sweep / TAU) * (seg_count as f64)).ceil().max(8.0) as usize;
+                for i in 0..steps {
+                    let a0 = start_angle_rad + sweep * (i as f64) / (steps as f64);
+                    let a1 = start_angle_rad + sweep * ((i + 1) as f64) / (steps as f64);
+                    push_seg(
+                        dc_math::Point2 {
+                            x: center.x + radius_mm * a0.cos(),
+                            y: center.y + radius_mm * a0.sin(),
+                        },
+                        dc_math::Point2 {
+                            x: center.x + radius_mm * a1.cos(),
+                            y: center.y + radius_mm * a1.sin(),
+                        },
+                    );
+                }
+            }
+            EntityKind::Ellipse2D {
+                center,
+                rx_mm,
+                ry_mm,
+                rotation_rad,
+            } => {
+                let (sr, cr) = rotation_rad.sin_cos();
+                let pt = |ang: f64| {
+                    let lx = rx_mm * ang.cos();
+                    let ly = ry_mm * ang.sin();
+                    dc_math::Point2 {
+                        x: center.x + lx * cr - ly * sr,
+                        y: center.y + lx * sr + ly * cr,
+                    }
+                };
+                for i in 0..seg_count {
+                    let a0 = (i as f64) * TAU / (seg_count as f64);
+                    let a1 = ((i + 1) as f64) * TAU / (seg_count as f64);
+                    push_seg(pt(a0), pt(a1));
+                }
+            }
+            EntityKind::Polygon2D {
+                center,
+                radius_mm,
+                sides,
+                rotation_rad,
+            } => {
+                let verts =
+                    dc_math::regular_polygon_vertices(*center, *radius_mm, *sides, *rotation_rad);
+                for i in 0..verts.len() {
+                    push_seg(verts[i], verts[(i + 1) % verts.len()]);
+                }
+            }
+            EntityKind::Spline2D {
+                control_points,
+                closed,
+            } => {
+                let sampled = dc_math::sample_catmull_rom_spline(control_points, *closed, 12);
+                for w in sampled.windows(2) {
+                    push_seg(w[0], w[1]);
                 }
             }
         }

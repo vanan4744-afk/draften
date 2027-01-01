@@ -6,8 +6,34 @@ export type ViewPreset = 'iso' | 'top' | 'front' | 'right';
 export type UiMode = 'simple' | 'full';
 export type Locale = 'id' | 'en';
 export type ThemeName = 'light' | 'dark' | 'custom';
-export type ToolId = 'select' | 'line' | 'circle' | 'delete';
+export type ToolId =
+  | 'select'
+  | 'line'
+  | 'polyline'
+  | 'circle'
+  | 'arc'
+  | 'ellipse'
+  | 'polygon'
+  | 'spline'
+  | 'move'
+  | 'copy'
+  | 'rotate'
+  | 'scale'
+  | 'mirror'
+  | 'offset'
+  | 'trim'
+  | 'extend'
+  | 'fillet'
+  | 'chamfer'
+  | 'delete';
 export type RibbonTabId = 'home' | 'draw' | 'edit' | 'model' | 'annotate' | 'view' | 'file' | 'ai';
+export type SnapKind = 'endpoint' | 'midpoint' | 'center' | 'quadrant' | 'intersection' | 'nearest';
+
+export interface SnapCandidate {
+  point: Point2;
+  kind: SnapKind;
+  entity_id?: string | null;
+}
 
 export interface Point2 {
   x: number;
@@ -44,7 +70,12 @@ export interface RationaleNote {
 
 export type EntityKind =
   | { type: 'line2_d'; start: Point2; end: Point2 }
-  | { type: 'circle2_d'; center: Point2; radius_mm: number };
+  | { type: 'circle2_d'; center: Point2; radius_mm: number }
+  | { type: 'polyline2_d'; points: Point2[]; closed: boolean }
+  | { type: 'arc2_d'; center: Point2; radius_mm: number; start_angle_rad: number; end_angle_rad: number }
+  | { type: 'ellipse2_d'; center: Point2; rx_mm: number; ry_mm: number; rotation_rad: number }
+  | { type: 'polygon2_d'; center: Point2; radius_mm: number; sides: number; rotation_rad: number }
+  | { type: 'spline2_d'; control_points: Point2[]; closed: boolean };
 
 export interface Entity {
   id: string;

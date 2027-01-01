@@ -1,6 +1,6 @@
 # LICENSES.md — Daftar Dependensi, Lisensi, & Risiko Hukum Draften
 
-> Status: **Tahap 1A — fondasi Rust.**  
+> Status: **Tahap 2A — 0 dependensi eksternal baru (Rust & UI murni workspace).**  
 > File ini wajib diperbarui setiap kali crate, paket npm, library C++, atau bridge eksternal ditambahkan.
 
 ## 1. Kebijakan Lisensi Inti Draften

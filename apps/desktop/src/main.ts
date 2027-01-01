@@ -54,6 +54,12 @@ class DraftenApp {
   private selectedEntityId: string | null = null;
   private showGrid = true;
   private snapEnabled = true;
+  private osnapEnabled = true;
+  private orthoEnabled = false;
+  private polarEnabled = true;
+  private snapLabel = '';
+  private pendingEntityId: string | null = null;
+  private modifyAnchor: { x: number; y: number } | null = null;
   private iconColors = localStorage.getItem(STORAGE_ICONS_KEY) !== 'mono';
   private themeName: ThemeName = 'light';
   private themeTokens: ThemeTokens = { ...LIGHT_THEME };
@@ -206,6 +212,8 @@ class DraftenApp {
       this.viewport = new DraftingViewport(canvas, this.themeTokens, {
         onCommitLine: (x1, y1, x2, y2) => void this.commitLine(x1, y1, x2, y2, 'ui'),
         onCommitCircle: (cx, cy, r) => void this.commitCircle(cx, cy, r, 'ui'),
+        onCommitEntity: (kind, label) => void this.commitEntity(kind, label, 'ui'),
+        onModifyClick: (entityId, worldPt) => void this.handleModifyClick(entityId, worldPt),
         onClickEntity: (id) => {
           if (this.activeTool === 'delete' && id) {
             void this.deleteEntity(id);
@@ -214,8 +222,9 @@ class DraftenApp {
             this.refreshDocks();
           }
         },
-        onCursorMove: (wx, wy, wz) => {
+        onCursorMove: (wx, wy, wz, snapKind) => {
           this.cursorWorld = { x: wx, y: wy, z: wz };
+          this.snapLabel = snapKind ? snapKind.toUpperCase() : '';
           this.refreshStatusBar();
         },
         onViewChange: (preset) => {
@@ -373,9 +382,27 @@ class DraftenApp {
     const t = this.t();
     return [
       { label: t.tools.line, kw: 'line garis l draw', key: this.shortcuts.line.toUpperCase(), run: () => this.setTool('line') },
+      { label: t.tools.polyline, kw: 'polyline poli pl draw gambar', key: 'PL', run: () => this.setTool('polyline') },
       { label: t.tools.circle, kw: 'circle lingkaran c draw', key: this.shortcuts.circle.toUpperCase(), run: () => this.setTool('circle') },
+      { label: t.tools.arc, kw: 'arc busur a draw gambar', key: 'A', run: () => this.setTool('arc') },
+      { label: t.tools.ellipse, kw: 'ellipse elips el draw gambar', key: 'EL', run: () => this.setTool('ellipse') },
+      { label: t.tools.polygon, kw: 'polygon poligon pol draw gambar', key: 'POL', run: () => this.setTool('polygon') },
+      { label: t.tools.spline, kw: 'spline kurva spl draw gambar', key: 'SPL', run: () => this.setTool('spline') },
+      { label: t.tools.move, kw: 'move geser pindah m modify ubah', key: 'M', run: () => this.setTool('move') },
+      { label: t.tools.copy, kw: 'copy salin co modify ubah', key: 'CO', run: () => this.setTool('copy') },
+      { label: t.tools.rotate, kw: 'rotate putar ro modify ubah', key: 'RO', run: () => this.setTool('rotate') },
+      { label: t.tools.scale, kw: 'scale skala sc modify ubah', key: 'SC', run: () => this.setTool('scale') },
+      { label: t.tools.mirror, kw: 'mirror cermin mi modify ubah', key: 'MI', run: () => this.setTool('mirror') },
+      { label: t.tools.offset, kw: 'offset ofset o modify ubah', key: 'O', run: () => this.setTool('offset') },
+      { label: t.tools.trim, kw: 'trim potong tr modify ubah', key: 'TR', run: () => this.setTool('trim') },
+      { label: t.tools.extend, kw: 'extend perpanjang ex modify ubah', key: 'EX', run: () => this.setTool('extend') },
+      { label: t.tools.fillet, kw: 'fillet sudut lengkung f modify ubah', key: 'F', run: () => this.setTool('fillet') },
+      { label: t.tools.chamfer, kw: 'chamfer bevel cha modify ubah', key: 'CHA', run: () => this.setTool('chamfer') },
       { label: t.tools.select, kw: 'select pan pilih geser v', key: this.shortcuts.select.toUpperCase(), run: () => this.setTool('select') },
       { label: t.tools.delete, kw: 'delete hapus erase d', key: this.shortcuts.delete.toUpperCase(), run: () => this.setTool('delete') },
+      { label: t.tools.osnap, kw: 'osnap snap objek f3', key: 'F3', run: () => this.toggleOsnap() },
+      { label: t.tools.ortho, kw: 'ortho orto tegak lurus f8', key: 'F8', run: () => this.toggleOrtho() },
+      { label: t.tools.polar, kw: 'polar sudut tracking f10', key: 'F10', run: () => this.togglePolar() },
       { label: t.undo, kw: 'undo urungkan ctrl+z', key: 'Ctrl+Z', run: () => void this.doUndo() },
       { label: t.redo, kw: 'redo ulangi ctrl+y', key: 'Ctrl+Y', run: () => void this.doRedo() },
       { label: t.tools.iso, kw: 'iso isometric isometrik view', key: 'ISO', run: () => this.setView('iso') },
@@ -498,6 +525,46 @@ class DraftenApp {
       </div>
     `;
 
+    const fullDrawPanel = `
+      <div class="ribbon-panel">
+        <div class="panel-tools">
+          <button class="tool-btn ${this.activeTool === 'line' ? 'active' : ''}" data-act="tool-line" type="button">
+            ${renderIcon('line', 'create')}
+            <span>${t.tools.line}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'polyline' ? 'active' : ''}" data-act="tool-polyline" type="button">
+            ${renderIcon('polyline', 'create')}
+            <span>${t.tools.polyline}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'circle' ? 'active' : ''}" data-act="tool-circle" type="button">
+            ${renderIcon('circle', 'create')}
+            <span>${t.tools.circle}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'arc' ? 'active' : ''}" data-act="tool-arc" type="button">
+            ${renderIcon('arc', 'mono')}
+            <span>${t.tools.arc}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'ellipse' ? 'active' : ''}" data-act="tool-ellipse" type="button">
+            ${renderIcon('ellipse', 'mono')}
+            <span>${t.tools.ellipse}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'polygon' ? 'active' : ''}" data-act="tool-polygon" type="button">
+            ${renderIcon('polygon', 'mono')}
+            <span>${t.tools.polygon}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'spline' ? 'active' : ''}" data-act="tool-spline" type="button">
+            ${renderIcon('spline', 'mono')}
+            <span>${t.tools.spline}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'select' ? 'active' : ''}" data-act="tool-select" type="button">
+            ${renderIcon('select', 'mono')}
+            <span>${t.tools.select}</span>
+          </button>
+        </div>
+        <div class="panel-label">${t.panels.create}</div>
+      </div>
+    `;
+
     const modifyPanel = `
       <div class="ribbon-panel">
         <div class="panel-tools">
@@ -518,6 +585,78 @@ class DraftenApp {
       </div>
     `;
 
+    const fullModifyPanel = `
+      <div class="ribbon-panel">
+        <div class="panel-tools">
+          <button class="tool-btn ${this.activeTool === 'move' ? 'active' : ''}" data-act="tool-move" type="button">
+            ${renderIcon('move', 'modify')}
+            <span>${t.tools.move}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'copy' ? 'active' : ''}" data-act="tool-copy" type="button">
+            ${renderIcon('copy', 'mono')}
+            <span>${t.tools.copy}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'rotate' ? 'active' : ''}" data-act="tool-rotate" type="button">
+            ${renderIcon('rotate', 'mono')}
+            <span>${t.tools.rotate}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'scale' ? 'active' : ''}" data-act="tool-scale" type="button">
+            ${renderIcon('scale', 'mono')}
+            <span>${t.tools.scale}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'mirror' ? 'active' : ''}" data-act="tool-mirror" type="button">
+            ${renderIcon('mirror', 'mono')}
+            <span>${t.tools.mirror}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'offset' ? 'active' : ''}" data-act="tool-offset" type="button">
+            ${renderIcon('offset', 'mono')}
+            <span>${t.tools.offset}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'trim' ? 'active' : ''}" data-act="tool-trim" type="button">
+            ${renderIcon('trim', 'modify')}
+            <span>${t.tools.trim}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'extend' ? 'active' : ''}" data-act="tool-extend" type="button">
+            ${renderIcon('extend', 'mono')}
+            <span>${t.tools.extend}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'fillet' ? 'active' : ''}" data-act="tool-fillet" type="button">
+            ${renderIcon('fillet', 'modify')}
+            <span>${t.tools.fillet}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'chamfer' ? 'active' : ''}" data-act="tool-chamfer" type="button">
+            ${renderIcon('chamfer', 'mono')}
+            <span>${t.tools.chamfer}</span>
+          </button>
+          <button class="tool-btn ${this.activeTool === 'delete' ? 'active' : ''}" data-act="tool-delete" type="button">
+            ${renderIcon('delete', 'danger')}
+            <span>${t.tools.delete}</span>
+          </button>
+        </div>
+        <div class="panel-label">${t.panels.modify}</div>
+      </div>
+    `;
+
+    const precisionPanelCompact = `
+      <div class="ribbon-panel">
+        <div class="panel-tools">
+          <button class="tool-btn ${this.showGrid ? 'active' : ''}" data-act="toggle-grid" type="button">
+            ${renderIcon('grid', 'precision')}
+            <span>${t.tools.grid}</span>
+          </button>
+          <button class="tool-btn ${this.osnapEnabled ? 'active' : ''}" data-act="toggle-osnap" type="button" title="F3">
+            ${renderIcon('osnap', 'precision')}
+            <span>${t.tools.osnap}</span>
+          </button>
+          <button class="tool-btn" data-act="fit-view" type="button">
+            ${renderIcon('fit', 'mono')}
+            <span>${t.tools.resetView}</span>
+          </button>
+        </div>
+        <div class="panel-label">${t.panels.precision}</div>
+      </div>
+    `;
+
     const precisionPanel = `
       <div class="ribbon-panel">
         <div class="panel-tools">
@@ -525,8 +664,20 @@ class DraftenApp {
             ${renderIcon('grid', 'precision')}
             <span>${t.tools.grid}</span>
           </button>
+          <button class="tool-btn ${this.osnapEnabled ? 'active' : ''}" data-act="toggle-osnap" type="button" title="F3">
+            ${renderIcon('osnap', 'precision')}
+            <span>${t.tools.osnap}</span>
+          </button>
+          <button class="tool-btn ${this.orthoEnabled ? 'active' : ''}" data-act="toggle-ortho" type="button" title="F8">
+            ${renderIcon('ortho', 'mono')}
+            <span>${t.tools.ortho}</span>
+          </button>
+          <button class="tool-btn ${this.polarEnabled ? 'active' : ''}" data-act="toggle-polar" type="button" title="F10">
+            ${renderIcon('polar', 'mono')}
+            <span>${t.tools.polar}</span>
+          </button>
           <button class="tool-btn ${this.snapEnabled ? 'active' : ''}" data-act="toggle-snap" type="button">
-            ${renderIcon('snap', 'precision')}
+            ${renderIcon('snap', 'mono')}
             <span>${t.tools.snap}</span>
           </button>
           <button class="tool-btn" data-act="fit-view" type="button">
@@ -626,11 +777,11 @@ class DraftenApp {
 
     switch (tab) {
       case 'home':
-        return createPanel + modifyPanel + precisionPanel + viewPanel + previewPanel;
+        return createPanel + modifyPanel + precisionPanelCompact + viewPanel + previewPanel;
       case 'draw':
-        return createPanel + precisionPanel;
+        return fullDrawPanel + precisionPanel;
       case 'edit':
-        return modifyPanel + previewPanel;
+        return fullModifyPanel;
       case 'model':
         return futurePanel + viewPanel;
       case 'annotate':
@@ -662,16 +813,25 @@ class DraftenApp {
         if (!act) return;
         switch (act) {
           case 'tool-line':
-            this.setTool('line');
-            break;
+          case 'tool-polyline':
           case 'tool-circle':
-            this.setTool('circle');
-            break;
+          case 'tool-arc':
+          case 'tool-ellipse':
+          case 'tool-polygon':
+          case 'tool-spline':
+          case 'tool-move':
+          case 'tool-copy':
+          case 'tool-rotate':
+          case 'tool-scale':
+          case 'tool-mirror':
+          case 'tool-offset':
+          case 'tool-trim':
+          case 'tool-extend':
+          case 'tool-fillet':
+          case 'tool-chamfer':
           case 'tool-select':
-            this.setTool('select');
-            break;
           case 'tool-delete':
-            this.setTool('delete');
+            this.setTool(act.replace('tool-', '') as ToolId);
             break;
           case 'undo':
             void this.doUndo();
@@ -684,10 +844,20 @@ class DraftenApp {
             this.viewport?.setShowGrid(this.showGrid);
             this.refreshRibbon();
             break;
+          case 'toggle-osnap':
+            this.toggleOsnap();
+            break;
+          case 'toggle-ortho':
+            this.toggleOrtho();
+            break;
+          case 'toggle-polar':
+            this.togglePolar();
+            break;
           case 'toggle-snap':
             this.snapEnabled = !this.snapEnabled;
             this.viewport?.setSnapEnabled(this.snapEnabled);
             this.refreshRibbon();
+            this.refreshStatusBar();
             break;
           case 'fit-view':
             this.viewport?.fitView();
@@ -740,6 +910,35 @@ class DraftenApp {
     const unit = this.state?.document.metadata.display_unit ?? 'mm';
     const entities = Object.values(this.state?.document.entities ?? {});
 
+    const formatEntitySummary = (ent: (typeof entities)[number]): [string, string] => {
+      const k = ent.kind;
+      switch (k.type) {
+        case 'line2_d': {
+          const len = Math.hypot(k.end.x - k.start.x, k.end.y - k.start.y);
+          return [t.tools.line, `L = ${formatMm(len, unit, 1)}`];
+        }
+        case 'circle2_d':
+          return [t.tools.circle, `R = ${formatMm(k.radius_mm, unit, 1)}`];
+        case 'polyline2_d':
+          return [t.tools.polyline, `${k.points.length} pts${k.closed ? (this.locale === 'id' ? ' • tertutup' : ' • closed') : ''}`];
+        case 'arc2_d': {
+          let sweep = k.end_angle_rad - k.start_angle_rad;
+          while (sweep < 0) sweep += Math.PI * 2;
+          const deg = ((sweep * 180) / Math.PI).toFixed(0);
+          return [t.tools.arc, `R = ${formatMm(k.radius_mm, unit, 1)} • ${deg}°`];
+        }
+        case 'ellipse2_d':
+          return [t.tools.ellipse, `${formatMm(k.rx_mm, unit, 0)} × ${formatMm(k.ry_mm, unit, 0)}`];
+        case 'polygon2_d':
+          return [
+            t.tools.polygon,
+            `${k.sides}${this.locale === 'id' ? '-sisi' : '-sided'} • R=${formatMm(k.radius_mm, unit, 0)}`,
+          ];
+        case 'spline2_d':
+          return [t.tools.spline, `${k.control_points.length} ctrl${k.closed ? (this.locale === 'id' ? ' • tertutup' : ' • closed') : ''}`];
+      }
+    };
+
     left.innerHTML = `
       <div class="dock-header">${t.dockLeftTitle} (${entities.length})</div>
       <div class="dock-scroll">
@@ -749,28 +948,12 @@ class DraftenApp {
             : entities
                 .map((ent) => {
                   const sel = ent.id === this.selectedEntityId ? 'selected' : '';
-                  if (ent.kind.type === 'line2_d') {
-                    const len = Math.hypot(
-                      ent.kind.end.x - ent.kind.start.x,
-                      ent.kind.end.y - ent.kind.start.y,
-                    );
-                    return `
-                      <div class="entity-item ${sel}" data-ent="${ent.id}">
-                        <div class="entity-meta">
-                          <strong>${t.tools.line}</strong>
-                          <span>L = ${formatMm(len, unit, 1)}</span>
-                        </div>
-                        <button class="mini-del-btn" data-del="${ent.id}" type="button" title="${t.tools.delete}">
-                          ${renderIcon('delete', 'danger', 14)}
-                        </button>
-                      </div>
-                    `;
-                  }
+                  const [name, metric] = formatEntitySummary(ent);
                   return `
                     <div class="entity-item ${sel}" data-ent="${ent.id}">
                       <div class="entity-meta">
-                        <strong>${t.tools.circle}</strong>
-                        <span>R = ${formatMm(ent.kind.radius_mm, unit, 1)}</span>
+                        <strong>${name}</strong>
+                        <span>${metric}</span>
                       </div>
                       <button class="mini-del-btn" data-del="${ent.id}" type="button" title="${t.tools.delete}">
                         ${renderIcon('delete', 'danger', 14)}
@@ -868,6 +1051,82 @@ class DraftenApp {
     });
   }
 
+  private getToolHint(): string {
+    const t = this.t();
+    const id = this.locale === 'id';
+    const picked = Boolean(this.pendingEntityId);
+    switch (this.activeTool) {
+      case 'line':
+        return t.msgLineHint;
+      case 'polyline':
+        return id
+          ? 'Polyline: klik titik berurutan, lalu Enter atau klik ganda untuk selesai.'
+          : 'Polyline: click consecutive points, then Enter or double-click to finish.';
+      case 'circle':
+        return t.msgCircleHint;
+      case 'arc':
+        return id
+          ? 'Busur (Arc): klik pusat → jari-jari/awal → sudut akhir.'
+          : 'Arc: click center → radius/start → end angle.';
+      case 'ellipse':
+        return id
+          ? 'Elips: klik pusat → sudut/radius (rx, ry).'
+          : 'Ellipse: click center → corner/radius (rx, ry).';
+      case 'polygon':
+        return id
+          ? 'Poligon (6 sisi): klik pusat → jari-jari.'
+          : 'Polygon (6 sides): click center → radius.';
+      case 'spline':
+        return id
+          ? 'Spline: klik titik kontrol, lalu Enter atau klik ganda untuk selesai.'
+          : 'Spline: click control points, then Enter or double-click to finish.';
+      case 'move':
+        return picked
+          ? (id ? 'Geser: klik titik tujuan.' : 'Move: click destination point.')
+          : (id ? 'Geser: klik objek yang ingin dipindahkan.' : 'Move: click an entity to move.');
+      case 'copy':
+        return picked
+          ? (id ? 'Salin: klik titik penempatan salinan.' : 'Copy: click destination point.')
+          : (id ? 'Salin: klik objek yang ingin disalin.' : 'Copy: click an entity to copy.');
+      case 'rotate':
+        return picked
+          ? (id ? 'Putar (+90°): klik titik poros putar.' : 'Rotate (+90°): click pivot point.')
+          : (id ? 'Putar: klik objek terlebih dahulu.' : 'Rotate: click an entity first.');
+      case 'scale':
+        return picked
+          ? (id ? 'Skala (1.25×): klik titik pusat skala.' : 'Scale (1.25×): click base point.')
+          : (id ? 'Skala: klik objek terlebih dahulu.' : 'Scale: click an entity first.');
+      case 'mirror':
+        return picked
+          ? (id ? 'Cermin: klik titik sumbu cermin vertikal.' : 'Mirror: click point on vertical mirror axis.')
+          : (id ? 'Cermin: klik objek yang ingin dicerminkan.' : 'Mirror: click an entity to mirror.');
+      case 'offset':
+        return picked
+          ? (id ? 'Offset (10 mm): klik sisi arah offset.' : 'Offset (10 mm): click side to offset toward.')
+          : (id ? 'Offset: klik garis atau lingkaran terlebih dahulu.' : 'Offset: click a line or circle first.');
+      case 'trim':
+        return picked
+          ? (id ? 'Trim: klik garis pemotong.' : 'Trim: click cutting line.')
+          : (id ? 'Trim: klik garis target di bagian yang akan dipotong.' : 'Trim: click target line near side to trim.');
+      case 'extend':
+        return picked
+          ? (id ? 'Extend: klik garis batas tujuan.' : 'Extend: click boundary line.')
+          : (id ? 'Extend: klik garis target di ujung yang diperpanjang.' : 'Extend: click target line near end to extend.');
+      case 'fillet':
+        return picked
+          ? (id ? 'Fillet (R=10 mm): klik garis kedua.' : 'Fillet (R=10 mm): click second line.')
+          : (id ? 'Fillet (R=10 mm): klik garis pertama.' : 'Fillet (R=10 mm): click first line.');
+      case 'chamfer':
+        return picked
+          ? (id ? 'Chamfer (10×10 mm): klik garis kedua.' : 'Chamfer (10×10 mm): click second line.')
+          : (id ? 'Chamfer (10×10 mm): klik garis pertama.' : 'Chamfer (10×10 mm): click first line.');
+      case 'delete':
+        return t.msgDeleteHint;
+      default:
+        return '';
+    }
+  }
+
   private refreshPreviewAndHint(): void {
     const t = this.t();
     const banner = this.root.querySelector<HTMLElement>('#preview-banner');
@@ -887,14 +1146,7 @@ class DraftenApp {
 
     const hint = this.root.querySelector<HTMLElement>('#empty-hint');
     if (hint) {
-      const toolHint =
-        this.activeTool === 'line'
-          ? t.msgLineHint
-          : this.activeTool === 'circle'
-            ? t.msgCircleHint
-            : this.activeTool === 'delete'
-              ? t.msgDeleteHint
-              : '';
+      const toolHint = this.getToolHint();
       hint.hidden = !toolHint;
       hint.textContent = toolHint;
     }
@@ -919,8 +1171,15 @@ class DraftenApp {
     const count = this.state?.entity_count ?? 0;
     const modeLabel = this.uiMode === 'full' ? this.t().modeFull : this.t().modeSimple;
     const view = (this.viewport?.getViewPreset() ?? 'iso').toUpperCase();
+    const flags = [
+      this.osnapEnabled ? (this.snapLabel ? `OSNAP:${this.snapLabel}` : 'OSNAP') : '',
+      this.orthoEnabled ? 'ORTHO' : '',
+      this.polarEnabled ? 'POLAR' : '',
+    ]
+      .filter(Boolean)
+      .join(' • ');
     bar.innerHTML = `
-      <span>X: ${formatMm(this.cursorWorld.x, unit, 1)}  |  Y: ${formatMm(this.cursorWorld.y, unit, 1)}  |  Z: ${formatMm(this.cursorWorld.z, unit, 1)}</span>
+      <span>X: ${formatMm(this.cursorWorld.x, unit, 1)}  |  Y: ${formatMm(this.cursorWorld.y, unit, 1)}  |  Z: ${formatMm(this.cursorWorld.z, unit, 1)}${flags ? `  |  ${flags}` : ''}</span>
       <span>${modeLabel}  •  ${view}  •  ${count} ${this.t().entitiesLabel.toLowerCase()}  •  f64 / mm</span>
     `;
   }
@@ -1143,19 +1402,46 @@ class DraftenApp {
 
   private setTool(tool: ToolId): void {
     this.activeTool = tool;
+    this.pendingEntityId = null;
+    this.modifyAnchor = null;
+    this.viewport?.setSecondaryEntity(null);
     this.viewport?.setTool(tool);
     this.refreshRibbon();
     this.refreshPreviewAndHint();
-    const t = this.t();
-    this.logMessage(
-      tool === 'line'
-        ? t.msgLineHint
-        : tool === 'circle'
-          ? t.msgCircleHint
-          : tool === 'delete'
-            ? t.msgDeleteHint
-            : t.msgSelectHint,
-    );
+    this.logMessage(this.getToolHint() || this.t().msgSelectHint);
+  }
+
+  private toggleOsnap(): void {
+    this.osnapEnabled = !this.osnapEnabled;
+    if (!this.osnapEnabled) this.snapLabel = '';
+    this.viewport?.setOsnapEnabled(this.osnapEnabled);
+    this.refreshRibbon();
+    this.refreshStatusBar();
+    this.logMessage(`OSNAP → ${this.osnapEnabled ? 'ON' : 'OFF'}`);
+  }
+
+  private toggleOrtho(): void {
+    this.orthoEnabled = !this.orthoEnabled;
+    if (this.orthoEnabled && this.polarEnabled) {
+      this.polarEnabled = false;
+      this.viewport?.setPolarEnabled(false);
+    }
+    this.viewport?.setOrthoEnabled(this.orthoEnabled);
+    this.refreshRibbon();
+    this.refreshStatusBar();
+    this.logMessage(`ORTHO → ${this.orthoEnabled ? 'ON' : 'OFF'}`);
+  }
+
+  private togglePolar(): void {
+    this.polarEnabled = !this.polarEnabled;
+    if (this.polarEnabled && this.orthoEnabled) {
+      this.orthoEnabled = false;
+      this.viewport?.setOrthoEnabled(false);
+    }
+    this.viewport?.setPolarEnabled(this.polarEnabled);
+    this.refreshRibbon();
+    this.refreshStatusBar();
+    this.logMessage(`POLAR → ${this.polarEnabled ? 'ON' : 'OFF'}`);
   }
 
   private setView(preset: ViewPreset): void {
@@ -1199,6 +1485,139 @@ class DraftenApp {
     }
   }
 
+  private async commitEntity(kind: Record<string, unknown>, label: string, source: string) {
+    try {
+      const next = await draftenApi.addEntity2D(kind, label, source);
+      this.applyServerState(next);
+      this.logMessage(`+ ${label}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async handleModifyClick(entityId: string | null, worldPt: { x: number; y: number }) {
+    const resetModify = () => {
+      this.pendingEntityId = null;
+      this.modifyAnchor = null;
+      this.viewport?.setSecondaryEntity(null);
+      this.refreshPreviewAndHint();
+    };
+
+    try {
+      if (!this.pendingEntityId) {
+        if (!entityId) {
+          this.logMessage(this.locale === 'id' ? 'Klik tepat pada objek terlebih dahulu.' : 'Click directly on an entity first.');
+          return;
+        }
+        this.pendingEntityId = entityId;
+        this.modifyAnchor = { x: worldPt.x, y: worldPt.y };
+        this.selectedEntityId = entityId;
+        this.viewport?.setSelectedEntity(entityId);
+        this.viewport?.setSecondaryEntity(entityId);
+        this.refreshDocks();
+        this.refreshPreviewAndHint();
+        this.logMessage(this.getToolHint());
+        return;
+      }
+
+      const firstId = this.pendingEntityId;
+      const anchor = this.modifyAnchor ?? worldPt;
+
+      switch (this.activeTool) {
+        case 'move': {
+          const dx = worldPt.x - anchor.x;
+          const dy = worldPt.y - anchor.y;
+          const next = await draftenApi.moveEntity(firstId, dx, dy, 'ui');
+          this.applyServerState(next);
+          this.logMessage(`Move (${dx.toFixed(1)}, ${dy.toFixed(1)}) mm`);
+          break;
+        }
+        case 'copy': {
+          const dx = worldPt.x - anchor.x;
+          const dy = worldPt.y - anchor.y;
+          const next = await draftenApi.copyEntity(firstId, dx, dy, 'ui');
+          this.applyServerState(next);
+          this.logMessage(`Copy (${dx.toFixed(1)}, ${dy.toFixed(1)}) mm`);
+          break;
+        }
+        case 'rotate': {
+          const next = await draftenApi.rotateEntity(firstId, worldPt, Math.PI / 2, 'ui');
+          this.applyServerState(next);
+          this.logMessage(`Rotate +90° @ (${worldPt.x.toFixed(1)}, ${worldPt.y.toFixed(1)})`);
+          break;
+        }
+        case 'scale': {
+          const next = await draftenApi.scaleEntity(firstId, worldPt, 1.25, 'ui');
+          this.applyServerState(next);
+          this.logMessage(`Scale ×1.25 @ (${worldPt.x.toFixed(1)}, ${worldPt.y.toFixed(1)})`);
+          break;
+        }
+        case 'mirror': {
+          const next = await draftenApi.mirrorEntity(
+            firstId,
+            { x: worldPt.x, y: worldPt.y - 50 },
+            { x: worldPt.x, y: worldPt.y + 50 },
+            true,
+            'ui',
+          );
+          this.applyServerState(next);
+          this.logMessage(`Mirror X=${worldPt.x.toFixed(1)} mm`);
+          break;
+        }
+        case 'offset': {
+          const next = await draftenApi.offsetEntity(firstId, 10, worldPt, 'ui');
+          this.applyServerState(next);
+          this.logMessage('Offset 10.0 mm');
+          break;
+        }
+        case 'trim': {
+          if (!entityId || entityId === firstId) {
+            this.logMessage(this.locale === 'id' ? 'Pilih garis pemotong yang berbeda.' : 'Pick a different cutting line.');
+            return;
+          }
+          const next = await draftenApi.trimEntity(firstId, entityId, anchor, 'ui');
+          this.applyServerState(next);
+          this.logMessage('Trim executed via Command Bus');
+          break;
+        }
+        case 'extend': {
+          if (!entityId || entityId === firstId) {
+            this.logMessage(this.locale === 'id' ? 'Pilih garis batas yang berbeda.' : 'Pick a different boundary line.');
+            return;
+          }
+          const next = await draftenApi.extendEntity(firstId, entityId, anchor, 'ui');
+          this.applyServerState(next);
+          this.logMessage('Extend executed via Command Bus');
+          break;
+        }
+        case 'fillet': {
+          if (!entityId || entityId === firstId) {
+            this.logMessage(this.locale === 'id' ? 'Pilih garis kedua yang berbeda.' : 'Pick a different second line.');
+            return;
+          }
+          const next = await draftenApi.filletLines(firstId, entityId, 10, 'ui');
+          this.applyServerState(next);
+          this.logMessage('Fillet R=10.0 mm executed');
+          break;
+        }
+        case 'chamfer': {
+          if (!entityId || entityId === firstId) {
+            this.logMessage(this.locale === 'id' ? 'Pilih garis kedua yang berbeda.' : 'Pick a different second line.');
+            return;
+          }
+          const next = await draftenApi.chamferLines(firstId, entityId, 10, 10, 'ui');
+          this.applyServerState(next);
+          this.logMessage('Chamfer 10×10 mm executed');
+          break;
+        }
+      }
+      resetModify();
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+      resetModify();
+    }
+  }
+
   private async deleteEntity(id: string) {
     try {
       const next = await draftenApi.deleteEntity(id);
@@ -1232,7 +1651,7 @@ class DraftenApp {
 
   private async startPreview() {
     try {
-      const next = await draftenApi.beginPreview('Stage 1B Preview', 'ui');
+      const next = await draftenApi.beginPreview('Stage 2A Preview', 'ui');
       this.applyServerState(next);
       this.logMessage(this.t().msgPreviewStarted);
     } catch (err) {
@@ -1266,6 +1685,9 @@ class DraftenApp {
         this.locale === 'id' ? 'Gambar Baru' : 'Untitled Drawing',
       );
       this.selectedEntityId = null;
+      this.pendingEntityId = null;
+      this.modifyAnchor = null;
+      this.viewport?.setSecondaryEntity(null);
       this.applyServerState(next);
       this.logMessage('New .drf document initialized.');
     } catch (err) {
@@ -1285,7 +1707,7 @@ class DraftenApp {
 
   private async loadFile(path: string) {
     try {
-      const res = await draftenApi.loadDcore(path);
+      const res = await draftenApi.loadDrf(path);
       this.applyServerState(res.state);
       const mig =
         res.migrated_from_version !== null
@@ -1328,70 +1750,278 @@ class DraftenApp {
     }
   }
 
+  private parsePt(token: string | undefined): { x: number; y: number } | null {
+    if (!token) return null;
+    const nums = token.split(',').map(Number);
+    if (nums.length !== 2 || !nums.every(Number.isFinite)) return null;
+    return { x: nums[0], y: nums[1] };
+  }
+
+  private resolveEntityId(ref: string | undefined): string | null {
+    if (!ref) return null;
+    const list = Object.keys(this.state?.document.entities ?? {});
+    if (list.length === 0) return null;
+    if (ref === 'last') return list[list.length - 1];
+    if (ref.startsWith('#')) {
+      const idx = Number(ref.slice(1)) - 1;
+      if (Number.isInteger(idx) && idx >= 0 && idx < list.length) return list[idx];
+    }
+    const match = list.find((id) => id === ref || id.startsWith(ref));
+    return match ?? null;
+  }
+
   private async runCliCommand(raw: string): Promise<void> {
     const parts = raw.trim().split(/\s+/);
     const cmd = parts[0]?.toLowerCase() ?? '';
 
-    if ((cmd === 'line' || cmd === 'garis') && parts.length >= 3) {
-      const p1 = parts[1].split(',').map(Number);
-      const p2 = parts[2].split(',').map(Number);
-      if (p1.length === 2 && p2.length === 2 && [...p1, ...p2].every(Number.isFinite)) {
-        await this.commitLine(p1[0], p1[1], p2[0], p2[1], 'cli');
+    try {
+      if ((cmd === 'line' || cmd === 'garis') && parts.length >= 3) {
+        const p1 = this.parsePt(parts[1]);
+        const p2 = this.parsePt(parts[2]);
+        if (p1 && p2) {
+          await this.commitLine(p1.x, p1.y, p2.x, p2.y, 'cli');
+          return;
+        }
+      }
+      if ((cmd === 'polyline' || cmd === 'poly' || cmd === 'pl') && parts.length >= 3) {
+        const closed = parts[parts.length - 1].toLowerCase() === 'close' || parts[parts.length - 1].toLowerCase() === 'c';
+        const ptTokens = closed ? parts.slice(1, -1) : parts.slice(1);
+        const pts = ptTokens.map((tok) => this.parsePt(tok)).filter((p): p is { x: number; y: number } => Boolean(p));
+        if (pts.length >= 2) {
+          await this.commitEntity({ type: 'polyline2_d', points: pts, closed }, `Polyline (${pts.length} pts)`, 'cli');
+          return;
+        }
+      }
+      if ((cmd === 'circle' || cmd === 'lingkaran') && parts.length >= 3) {
+        const c = this.parsePt(parts[1]);
+        const r = Number(parts[2]);
+        if (c && Number.isFinite(r) && r > 0) {
+          await this.commitCircle(c.x, c.y, r, 'cli');
+          return;
+        }
+      }
+      if ((cmd === 'arc' || cmd === 'busur') && parts.length >= 5) {
+        const c = this.parsePt(parts[1]);
+        const r = Number(parts[2]);
+        const a0 = (Number(parts[3]) * Math.PI) / 180;
+        const a1 = (Number(parts[4]) * Math.PI) / 180;
+        if (c && [r, a0, a1].every(Number.isFinite) && r > 0) {
+          await this.commitEntity(
+            { type: 'arc2_d', center: c, radius_mm: r, start_angle_rad: a0, end_angle_rad: a1 },
+            `Arc R=${r.toFixed(1)}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if ((cmd === 'ellipse' || cmd === 'elips') && parts.length >= 4) {
+        const c = this.parsePt(parts[1]);
+        const rx = Number(parts[2]);
+        const ry = Number(parts[3]);
+        const rot = parts[4] ? (Number(parts[4]) * Math.PI) / 180 : 0;
+        if (c && [rx, ry, rot].every(Number.isFinite) && rx > 0 && ry > 0) {
+          await this.commitEntity(
+            { type: 'ellipse2_d', center: c, rx_mm: rx, ry_mm: ry, rotation_rad: rot },
+            `Ellipse ${rx.toFixed(0)}×${ry.toFixed(0)}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if ((cmd === 'polygon' || cmd === 'poligon' || cmd === 'pol') && parts.length >= 4) {
+        const c = this.parsePt(parts[1]);
+        const r = Number(parts[2]);
+        const sides = Math.round(Number(parts[3]));
+        const rot = parts[4] ? (Number(parts[4]) * Math.PI) / 180 : 0;
+        if (c && [r, sides, rot].every(Number.isFinite) && r > 0 && sides >= 3 && sides <= 256) {
+          await this.commitEntity(
+            { type: 'polygon2_d', center: c, radius_mm: r, sides, rotation_rad: rot },
+            `Polygon ${sides}-sisi R=${r.toFixed(0)}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if ((cmd === 'spline' || cmd === 'spl') && parts.length >= 3) {
+        const closed = parts[parts.length - 1].toLowerCase() === 'close' || parts[parts.length - 1].toLowerCase() === 'c';
+        const ptTokens = closed ? parts.slice(1, -1) : parts.slice(1);
+        const pts = ptTokens.map((tok) => this.parsePt(tok)).filter((p): p is { x: number; y: number } => Boolean(p));
+        if (pts.length >= 2) {
+          await this.commitEntity({ type: 'spline2_d', control_points: pts, closed }, `Spline (${pts.length} ctrl)`, 'cli');
+          return;
+        }
+      }
+      if ((cmd === 'move' || cmd === 'geser') && parts.length >= 3) {
+        const id = this.resolveEntityId(parts[1]);
+        const delta = this.parsePt(parts[2]);
+        if (id && delta) {
+          const next = await draftenApi.moveEntity(id, delta.x, delta.y, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Move ${id.slice(0, 8)} by (${delta.x}, ${delta.y}) mm`);
+          return;
+        }
+      }
+      if ((cmd === 'copy' || cmd === 'salin') && parts.length >= 3) {
+        const id = this.resolveEntityId(parts[1]);
+        const delta = this.parsePt(parts[2]);
+        if (id && delta) {
+          const next = await draftenApi.copyEntity(id, delta.x, delta.y, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Copy ${id.slice(0, 8)} by (${delta.x}, ${delta.y}) mm`);
+          return;
+        }
+      }
+      if ((cmd === 'rotate' || cmd === 'putar') && parts.length >= 4) {
+        const id = this.resolveEntityId(parts[1]);
+        const pivot = this.parsePt(parts[2]);
+        const deg = Number(parts[3]);
+        if (id && pivot && Number.isFinite(deg)) {
+          const next = await draftenApi.rotateEntity(id, pivot, (deg * Math.PI) / 180, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Rotate ${id.slice(0, 8)} by ${deg}°`);
+          return;
+        }
+      }
+      if ((cmd === 'scale' || cmd === 'skala') && parts.length >= 4) {
+        const id = this.resolveEntityId(parts[1]);
+        const pivot = this.parsePt(parts[2]);
+        const factor = Number(parts[3]);
+        if (id && pivot && Number.isFinite(factor) && factor > 0) {
+          const next = await draftenApi.scaleEntity(id, pivot, factor, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Scale ${id.slice(0, 8)} ×${factor}`);
+          return;
+        }
+      }
+      if ((cmd === 'mirror' || cmd === 'cermin') && parts.length >= 4) {
+        const id = this.resolveEntityId(parts[1]);
+        const a = this.parsePt(parts[2]);
+        const b = this.parsePt(parts[3]);
+        const keep = parts[4]?.toLowerCase() !== 'move';
+        if (id && a && b) {
+          const next = await draftenApi.mirrorEntity(id, a, b, keep, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Mirror ${id.slice(0, 8)}`);
+          return;
+        }
+      }
+      if (cmd === 'offset' && parts.length >= 4) {
+        const id = this.resolveEntityId(parts[1]);
+        const dist = Number(parts[2]);
+        const side = this.parsePt(parts[3]);
+        if (id && side && Number.isFinite(dist) && dist > 0) {
+          const next = await draftenApi.offsetEntity(id, dist, side, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Offset ${id.slice(0, 8)} by ${dist} mm`);
+          return;
+        }
+      }
+      if (cmd === 'trim' && parts.length >= 4) {
+        const target = this.resolveEntityId(parts[1]);
+        const cutter = this.resolveEntityId(parts[2]);
+        const click = this.parsePt(parts[3]);
+        if (target && cutter && click) {
+          const next = await draftenApi.trimEntity(target, cutter, click, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Trim ${target.slice(0, 8)} by ${cutter.slice(0, 8)}`);
+          return;
+        }
+      }
+      if (cmd === 'extend' && parts.length >= 4) {
+        const target = this.resolveEntityId(parts[1]);
+        const bound = this.resolveEntityId(parts[2]);
+        const click = this.parsePt(parts[3]);
+        if (target && bound && click) {
+          const next = await draftenApi.extendEntity(target, bound, click, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Extend ${target.slice(0, 8)} to ${bound.slice(0, 8)}`);
+          return;
+        }
+      }
+      if (cmd === 'fillet' && parts.length >= 4) {
+        const a = this.resolveEntityId(parts[1]);
+        const b = this.resolveEntityId(parts[2]);
+        const r = Number(parts[3]);
+        if (a && b && Number.isFinite(r) && r > 0) {
+          const next = await draftenApi.filletLines(a, b, r, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Fillet R=${r} mm`);
+          return;
+        }
+      }
+      if (cmd === 'chamfer' && parts.length >= 4) {
+        const a = this.resolveEntityId(parts[1]);
+        const b = this.resolveEntityId(parts[2]);
+        const d1 = Number(parts[3]);
+        const d2 = parts[4] !== undefined ? Number(parts[4]) : d1;
+        if (a && b && Number.isFinite(d1) && Number.isFinite(d2) && d1 > 0 && d2 > 0) {
+          const next = await draftenApi.chamferLines(a, b, d1, d2, 'cli');
+          this.applyServerState(next);
+          this.logMessage(`Chamfer ${d1}×${d2} mm`);
+          return;
+        }
+      }
+      if (cmd === 'osnap') {
+        this.toggleOsnap();
         return;
       }
-    }
-    if ((cmd === 'circle' || cmd === 'lingkaran') && parts.length >= 3) {
-      const c = parts[1].split(',').map(Number);
-      const r = Number(parts[2]);
-      if (c.length === 2 && c.every(Number.isFinite) && Number.isFinite(r) && r > 0) {
-        await this.commitCircle(c[0], c[1], r, 'cli');
+      if (cmd === 'ortho') {
+        this.toggleOrtho();
         return;
       }
-    }
-    if (cmd === 'undo' || cmd === 'u') return this.doUndo();
-    if (cmd === 'redo') return this.doRedo();
-    if (cmd === 'unit' && parts[1] && ['mm', 'cm', 'm', 'in', 'ft'].includes(parts[1])) {
-      return this.setDisplayUnit(parts[1] as DisplayUnit);
-    }
-    if (cmd === 'view' && parts[1] && ['iso', 'top', 'front', 'right'].includes(parts[1])) {
-      this.setView(parts[1] as ViewPreset);
-      return;
-    }
-    if (cmd === 'mode' && parts[1]) {
-      const v = parts[1].toLowerCase();
-      if (v === 'simple' || v === 'sederhana' || v === '2d') {
-        this.setMode('simple');
+      if (cmd === 'polar') {
+        this.togglePolar();
         return;
       }
-      if (v === 'full' || v === 'lengkap' || v === '3d') {
-        this.setMode('full');
+      if (cmd === 'undo' || cmd === 'u') return this.doUndo();
+      if (cmd === 'redo') return this.doRedo();
+      if (cmd === 'unit' && parts[1] && ['mm', 'cm', 'm', 'in', 'ft'].includes(parts[1])) {
+        return this.setDisplayUnit(parts[1] as DisplayUnit);
+      }
+      if (cmd === 'view' && parts[1] && ['iso', 'top', 'front', 'right'].includes(parts[1])) {
+        this.setView(parts[1] as ViewPreset);
         return;
       }
-    }
-    if (cmd === 'theme' && parts[1]) {
-      const v = parts[1].toLowerCase();
-      if (v === 'dark' || v === 'gelap') {
-        this.applyPresetTheme('dark');
+      if (cmd === 'mode' && parts[1]) {
+        const v = parts[1].toLowerCase();
+        if (v === 'simple' || v === 'sederhana' || v === '2d') {
+          this.setMode('simple');
+          return;
+        }
+        if (v === 'full' || v === 'lengkap' || v === '3d') {
+          this.setMode('full');
+          return;
+        }
+      }
+      if (cmd === 'theme' && parts[1]) {
+        const v = parts[1].toLowerCase();
+        if (v === 'dark' || v === 'gelap') {
+          this.applyPresetTheme('dark');
+          return;
+        }
+        if (v === 'light' || v === 'terang') {
+          this.applyPresetTheme('light');
+          return;
+        }
+      }
+      if (cmd === 'paper' && parts[1]) {
+        const p = parts[1].toUpperCase();
+        if (['A4', 'A3', 'A2', 'A1', 'A0'].includes(p)) {
+          return this.setPaper(p as PaperSize);
+        }
+      }
+      if (cmd === 'save') return this.saveFile(parts[1]);
+      if (cmd === 'load' && parts[1]) return this.loadFile(parts[1]);
+      if (cmd === 'help' || cmd === 'bantuan') {
+        this.logMessage(
+          'line | polyline | circle | arc | ellipse | polygon | spline | move | copy | rotate | scale | mirror | offset | trim | extend | fillet | chamfer | osnap | ortho | polar | undo | redo | unit | view | mode | theme | save | load',
+        );
         return;
       }
-      if (v === 'light' || v === 'terang') {
-        this.applyPresetTheme('light');
-        return;
-      }
+      this.logMessage(`${this.t().msgUnknownCmd} (${raw})`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
     }
-    if (cmd === 'paper' && parts[1]) {
-      const p = parts[1].toUpperCase();
-      if (['A4', 'A3', 'A2', 'A1', 'A0'].includes(p)) {
-        return this.setPaper(p as PaperSize);
-      }
-    }
-    if (cmd === 'save') return this.saveFile(parts[1]);
-    if (cmd === 'load' && parts[1]) return this.loadFile(parts[1]);
-    if (cmd === 'help' || cmd === 'bantuan') {
-      this.logMessage('line x1,y1 x2,y2 | circle cx,cy r | undo | redo | unit mm|cm|m|in|ft | view iso|top|front|right | mode simple|full | theme light|dark | save | load <path>');
-      return;
-    }
-    this.logMessage(`${this.t().msgUnknownCmd} (${raw})`);
   }
 
   private bindGlobalKeys(): void {
@@ -1402,6 +2032,21 @@ class DraftenApp {
         target.tagName === 'TEXTAREA' ||
         target.tagName === 'SELECT';
 
+      if (e.key === 'F3') {
+        e.preventDefault();
+        this.toggleOsnap();
+        return;
+      }
+      if (e.key === 'F8') {
+        e.preventDefault();
+        this.toggleOrtho();
+        return;
+      }
+      if (e.key === 'F10') {
+        e.preventDefault();
+        this.togglePolar();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         this.root.querySelector<HTMLInputElement>('#cmd-search')?.focus();
@@ -1423,6 +2068,10 @@ class DraftenApp {
       if (typing) return;
 
       const key = e.key.toLowerCase();
+      if (key === 'enter' && (this.activeTool === 'polyline' || this.activeTool === 'spline')) {
+        this.viewport?.finishMultiPoint();
+        return;
+      }
       if (key === this.shortcuts.line) this.setTool('line');
       else if (key === this.shortcuts.circle) this.setTool('circle');
       else if (key === this.shortcuts.select) this.setTool('select');

@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 1C selesai & teruji lokal (Linux + Chromium Playwright + dc-bench + corrupt fuzz) — Menunggu persetujuan pengguna untuk masuk Tahap 2.**  
+> Status: **Tahap 2A selesai & teruji lokal (Rust 25 tes + UI build + Playwright E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 2B.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
 
@@ -350,6 +350,27 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
   - `libwebkit2gtk-4.1-dev` **belum terpasang** di devbox Linux ini, sehingga build biner desktop `tauri build` belum dijalankan lokal (dijalankan di runner Ubuntu/Windows/macOS via `release.yml`).
   - `.github/workflows/release.yml` belum dipicu dari tag `v*` di GitHub.
   - Perangkat Windows, macOS, dan Android fisik belum diuji; **FPS GPU display/vsync** & **cold start desktop** belum diukur di hardware asli (baru metrik CPU/RTE & RSS).
+
+### Tahap 2A — 2027-01-01
+- **Keputusan arsitektur:**
+  - Seluruh matematika 2D baru (`crates/dc-math/src/geom2d.rs`) memakai presisi `f64` dan toleransi terpusat `crates/dc-math/src/tolerance.rs`.
+  - `EntityKind` di `dc-doc` diperluas dengan `Polyline2D`, `Arc2D`, `Ellipse2D`, `Polygon2D`, dan `Spline2D` (Catmull-Rom); fixture lama `sample_v0.drf` & `sample_v1.drf` tetap kompatibel penuh tanpa migrasi paksa.
+  - Seluruh 10 tool modifikasi (`move`, `copy`, `rotate`, `scale`, `mirror`, `offset`, `trim`, `extend`, `fillet`, `chamfer`) dijalankan **100% lewat `CommandBus::execute`** dengan `InverseAction::Batch` sehingga operasi multi-entitas (seperti `Fillet` & `Chamfer`) dapat di-undo/redo sebagai **1 langkah atomik**.
+  - Endpoint `POST /api/snap` pada `dc-server` melayani `find_osnap` (`endpoint`, `midpoint`, `center`, `quadrant`, `intersection`, `nearest`), dipadukan dengan `Ortho (F8)` & `Polar (F10)` tracking di viewport.
+  - UI tetap bersih & modern: tab **Beranda** memakai `precisionPanelCompact` (16 tool, `docScrollW = 1280px`), seluruh 7 entitas & kontrol presisi penuh ada di tab **Gambar**, dan 10 tool modifikasi + hapus ada di tab **Ubah** (zero overflow di `1280×720`).
+  - **0 dependensi eksternal baru** ditambahkan.
+- **Bukti uji (Linux Ubuntu 24.04 + Chromium Playwright):**
+  - `cargo fmt --all` — lolos.
+  - `cargo clippy --workspace --all-targets -- -D warnings` — **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets` — **25 passed, 0 failed** (`dc-math`: 5, `dc-doc`: 2, `dc-cmd`: 6, `dc-io`: 5 + 2 `corrupt_corpus` + 1 `fixtures_regression`, `dc-render`: 3, `dc-server`: 1 termasuk uji `/api/snap`).
+  - `npm run build` (`tsc --noEmit && vite build`) — lolos (610 ms, JS `100,81 KB`, CSS `13,57 KB`).
+  - Playwright E2E `test_stage2a.py` (`1280×720`) — **`ALL_STAGE_2A_E2E_PASSED`** (regresi Tahap 1, semua 7 entitas 2D, 10 modify tool + atomic Undo/Redo Fillet, `/api/snap`, `F3`/`F8`/`F10`, switch ID↔EN, mode Sederhana, tema Gelap, `docScrollW: 1280`, 0 console/page/network error).
+  - Screenshot nyata terverifikasi secara visual: `stage2a_home_clean.png`, `stage2a_draw_tab.png`, `stage2a_edit_tab.png`, `stage2a_dark_2d.png`.
+- **Batasan tersisa (laporan jujur):**
+  - Sub-item yang belum masuk 2A (`ray`, `xline`, `construction line`, `multi-line`, *NURBS* berbobot/knot penuh, `tangent`/`perpendicular` OSNAP, `break`/`join`/`array`) ditandai `sebagian` di `FEATURE_MATRIX.md`.
+  - Interaksi klik mouse langsung di kanvas untuk tool modifikasi memakai parameter cepat deterministik (mis. `Rotate +90°`, `Scale ×1.25`, `Offset 10 mm`, `Fillet R=10 mm`, `Chamfer 10×10 mm`); nilai kustom bebas sudah tersedia via Command Line bawah (CLI).
+  - Hanya diuji di **Linux Ubuntu 24.04 + Chromium Playwright** (belum Windows/macOS/Android fisik; `tauri build` lokal masih menunggu `libwebkit2gtk-4.1-dev` atau runner CI).
+  - Commit Tahap 1C (`5e80d1b`) & Tahap 2A bersifat **lokal** (belum di-push ke `origin/main` sampai pengguna meminta).
 
 
 
