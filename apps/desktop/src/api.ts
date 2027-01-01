@@ -9,6 +9,8 @@ import type {
   PrimitiveSpec,
   ProjectionAngle,
   ServerState,
+  SketchData,
+  SketchSolveReport,
   SolverDemoResponse,
 } from './types';
 
@@ -670,5 +672,46 @@ export const draftenApi = {
       method: 'POST',
       body: JSON.stringify({ mode }),
     });
+  },
+
+  solveSketch(sketch: SketchData): Promise<SketchSolveReport> {
+    return invokeOrFetch('solve_sketch_payload', { sketch }, '/api/sketch/solve', {
+      method: 'POST',
+      body: JSON.stringify(sketch),
+    });
+  },
+
+  addSketchFeature(
+    name: string,
+    sketch: SketchData,
+    dependsOn: string[] = [],
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'add_sketch_feature',
+          name,
+          sketch,
+          depends_on: dependsOn,
+        },
+        source,
+        `Sketch ${name}`,
+      ),
+    );
+  },
+
+  updateSketchFeature(id: string, sketch: SketchData, source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'update_sketch_feature',
+          id,
+          sketch,
+        },
+        source,
+        'Update sketch',
+      ),
+    );
   },
 };

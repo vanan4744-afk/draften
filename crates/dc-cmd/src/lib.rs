@@ -612,4 +612,143 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn stage_3b_sketch_feature_solves_detects_loops_and_undoes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use dc_doc::{DagNodeKind, FeatureNodeId, SketchData, SketchPlane};
+        use dc_solver::{Constraint2D, PointVar, SketchPrimitive2D, SolveStatus};
+
+        let mut bus = CommandBus::new(Document::new("Sketch 3B"));
+        let sketch_id = FeatureNodeId::new();
+        let sketch = SketchData {
+            plane: SketchPlane::Xy,
+            points: vec![
+                PointVar {
+                    id: 1,
+                    x: 0.0,
+                    y: 0.0,
+                    fixed: true,
+                },
+                PointVar {
+                    id: 2,
+                    x: 42.0,
+                    y: 3.0,
+                    fixed: false,
+                },
+                PointVar {
+                    id: 3,
+                    x: 45.0,
+                    y: 25.0,
+                    fixed: false,
+                },
+                PointVar {
+                    id: 4,
+                    x: -2.0,
+                    y: 23.0,
+                    fixed: false,
+                },
+            ],
+            circles: Vec::new(),
+            entities: vec![
+                SketchPrimitive2D::Line { id: 1, a: 1, b: 2 },
+                SketchPrimitive2D::Line { id: 2, a: 2, b: 3 },
+                SketchPrimitive2D::Line { id: 3, a: 3, b: 4 },
+                SketchPrimitive2D::Line { id: 4, a: 4, b: 1 },
+            ],
+            constraints: vec![
+                Constraint2D::Horizontal { id: 1, a: 1, b: 2 },
+                Constraint2D::Distance {
+                    id: 2,
+                    a: 1,
+                    b: 2,
+                    length_mm: 50.0,
+                },
+                Constraint2D::Vertical { id: 3, a: 2, b: 3 },
+                Constraint2D::Distance {
+                    id: 4,
+                    a: 2,
+                    b: 3,
+                    length_mm: 30.0,
+                },
+                Constraint2D::Horizontal { id: 5, a: 4, b: 3 },
+                Constraint2D::Vertical { id: 6, a: 1, b: 4 },
+            ],
+            last_status: None,
+            closed_loops: Vec::new(),
+        };
+
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddSketchFeature {
+                id: sketch_id,
+                name: "Base Profile".to_owned(),
+                sketch: sketch.clone(),
+                depends_on: Vec::new(),
+            },
+        ))?;
+
+        let node = bus
+            .committed_document()
+            .feature_dag
+            .nodes
+            .get(&sketch_id)
+            .ok_or("missing sketch node")?;
+        if let DagNodeKind::SketchFeature { sketch: s } = &node.kind {
+            assert_eq!(s.last_status, Some(SolveStatus::FullyConstrained));
+            assert_eq!(s.closed_loops.len(), 1);
+            assert!((s.closed_loops[0].signed_area_mm2.abs() - 1500.0).abs() < 1e-4);
+        } else {
+            return Err("expected SketchFeature node".into());
+        }
+
+        // Introduce a conflicting constraint (100 mm vs 50 mm on top edge / bottom edge)
+        let mut bad = sketch;
+        bad.constraints.push(Constraint2D::Distance {
+            id: 7,
+            a: 1,
+            b: 2,
+            length_mm: 90.0,
+        });
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::UpdateSketchFeature {
+                id: sketch_id,
+                sketch: bad,
+            },
+        ))?;
+        let n2 = bus
+            .committed_document()
+            .feature_dag
+            .nodes
+            .get(&sketch_id)
+            .ok_or("missing updated sketch")?;
+        if let DagNodeKind::SketchFeature { sketch: s } = &n2.kind {
+            assert!(matches!(
+                s.last_status,
+                Some(SolveStatus::Conflicting { .. })
+            ));
+        }
+
+        // Undo reverts cleanly to FullyConstrained
+        bus.undo()?;
+        let n3 = bus
+            .committed_document()
+            .feature_dag
+            .nodes
+            .get(&sketch_id)
+            .ok_or("missing undone sketch")?;
+        if let DagNodeKind::SketchFeature { sketch: s } = &n3.kind {
+            assert_eq!(s.last_status, Some(SolveStatus::FullyConstrained));
+        }
+
+        // Undo again removes the sketch feature
+        bus.undo()?;
+        assert!(!bus
+            .committed_document()
+            .feature_dag
+            .nodes
+            .contains_key(&sketch_id));
+        Ok(())
+    }
 }

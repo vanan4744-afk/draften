@@ -72,10 +72,84 @@ export interface TopoRef {
   signature_hash: number;
 }
 
+export type SketchPlane =
+  | { plane_type: 'xy' }
+  | { plane_type: 'xz' }
+  | { plane_type: 'yz' }
+  | { plane_type: 'planar_face'; target: TopoRef; origin_mm: Point3; normal: [number, number, number] };
+
+export interface SketchPointVar {
+  id: number;
+  x: number;
+  y: number;
+  fixed: boolean;
+}
+
+export interface SketchCircleVar {
+  id: number;
+  center: number;
+  radius_mm: number;
+  fixed_radius: boolean;
+}
+
+export type SketchPrimitive2D =
+  | { kind: 'line'; id: number; a: number; b: number }
+  | { kind: 'circle'; id: number; center: number; circle_var: number; radius_mm: number }
+  | { kind: 'arc'; id: number; center: number; a: number; b: number; circle_var: number; radius_mm: number };
+
+export type SketchConstraint2D =
+  | { kind: 'fixed_point'; id: number; point: number; x: number; y: number }
+  | { kind: 'coincident'; id: number; a: number; b: number }
+  | { kind: 'horizontal'; id: number; a: number; b: number }
+  | { kind: 'vertical'; id: number; a: number; b: number }
+  | { kind: 'distance'; id: number; a: number; b: number; length_mm: number }
+  | { kind: 'parallel'; id: number; a1: number; a2: number; b1: number; b2: number }
+  | { kind: 'perpendicular'; id: number; a1: number; a2: number; b1: number; b2: number }
+  | { kind: 'equal_length'; id: number; a1: number; a2: number; b1: number; b2: number }
+  | { kind: 'radius'; id: number; circle: number; radius_mm: number }
+  | { kind: 'tangent'; id: number; line_a: number; line_b: number; circle: number }
+  | { kind: 'concentric'; id: number; circle_a: number; circle_b: number }
+  | { kind: 'angle'; id: number; a1: number; a2: number; b1: number; b2: number; angle_rad: number }
+  | { kind: 'midpoint'; id: number; mid: number; a: number; b: number };
+
+export interface ClosedLoop {
+  segment_ids: number[];
+  point_ids: number[];
+  signed_area_mm2: number;
+  perimeter_mm: number;
+  winding: 'ccw' | 'cw';
+  is_circle: boolean;
+}
+
+export interface SketchData {
+  plane: SketchPlane;
+  points: SketchPointVar[];
+  circles: SketchCircleVar[];
+  entities: SketchPrimitive2D[];
+  constraints: SketchConstraint2D[];
+  last_status?: SolveStatus | null;
+  closed_loops?: ClosedLoop[];
+}
+
+export interface SketchSolveReport {
+  sketch: SketchData;
+  result: {
+    status: SolveStatus;
+    iterations: number;
+    max_residual: number;
+    variable_count: number;
+    equation_count: number;
+    rank: number;
+    dof: number;
+  };
+  closed_loops: ClosedLoop[];
+}
+
 export type DagNodeKind =
   | { node_type: 'parameter'; value_mm: number }
   | { node_type: 'solid_primitive'; primitive: PrimitiveSpec; origin_mm: Point3; color: [number, number, number, number] }
-  | { node_type: 'reference_feature'; target: TopoRef };
+  | { node_type: 'reference_feature'; target: TopoRef }
+  | { node_type: 'sketch_feature'; sketch: SketchData };
 
 export interface FeatureNode {
   id: string;

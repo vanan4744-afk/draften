@@ -4,6 +4,7 @@
 //! are represented as a Directed Acyclic Graph (DAG) so editing a single parameter only
 //! recomputes downstream impacted nodes.
 
+use crate::sketch::SketchData;
 use crate::topo_ref::TopoRef;
 use dc_math::Point3;
 use serde::{Deserialize, Serialize};
@@ -234,6 +235,9 @@ pub enum DagNodeKind {
     ReferenceFeature {
         target: TopoRef,
     },
+    SketchFeature {
+        sketch: SketchData,
+    },
 }
 
 /// Single feature node stored inside the Document DAG.
@@ -418,6 +422,20 @@ impl FeatureDag {
         let node = self.nodes.get_mut(&id).ok_or(DagError::UnknownNode(id))?;
         if let DagNodeKind::Parameter { value_mm: v } = &mut node.kind {
             *v = value_mm;
+        }
+        self.mark_dirty_with_dependents(id);
+        Ok(())
+    }
+
+    /// Update a parametric sketch feature and mark only it + downstream dependents dirty.
+    pub fn update_sketch(
+        &mut self,
+        id: FeatureNodeId,
+        new_sketch: SketchData,
+    ) -> Result<(), DagError> {
+        let node = self.nodes.get_mut(&id).ok_or(DagError::UnknownNode(id))?;
+        if let DagNodeKind::SketchFeature { sketch } = &mut node.kind {
+            *sketch = new_sketch;
         }
         self.mark_dirty_with_dependents(id);
         Ok(())

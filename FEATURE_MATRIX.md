@@ -69,7 +69,7 @@
 | ID | Fungsi / Kemampuan | Tahap | Target Rilis | Status | Catatan / Lisensi / Bridge |
 |---|---|---|---|---|---|
 | F-201 | Integrasi kernel B-Rep 3D (Open CASCADE via C ABI dinamis) | 3A | `V1.0` | sebagian | Trait `GeometryKernel` (`dc-kernel-ffi`), `AnalyticalKernel` f64 manifold + `TopoRef` + `TessellationCache`, `native/occt-bridge` C++20 (`try/catch`, `BRepCheck_Analyzer`, `BRepTools_History`) lolos build 0 warning; **OCCT belum terpasang lokal**, fallback non-OCCT aktif |
-| F-202 | Sketsa 2D/3D berconstraint geometrik & dimensional (solver `f64`) | 3A/3B | `V1.0` | sebagian | 3A selesai: `dc-solver` clean-room `f64` (4 status: `Under`/`Fully`/`Over`/`Conflicting` teruji 10 vs 20 mm), primitif solid `Box/Cylinder/Sphere/Cone`, DAG inkremental, jalur biner `DRFM` zero-JSON (`tauri::ipc::Response` + WebGL2 3D + BVH pick + `wgpu` compile-verified). 3B: sketsa interaktif 2D→3D |
+| F-202 | Sketsa 2D/3D berconstraint geometrik & dimensional (solver `f64`) | 3A/3B | `V1.0` | teruji | 3A+3B selesai: `dc-solver` clean-room `f64` (13 constraint incl. `Tangent`, `Concentric`, `Angle`, `Midpoint`, guard anti-`NaN`/`Inf`), 4 status (`Under`/`Fully`/`Over`/`Conflicting`), `detect_closed_loops`, node DAG `SketchFeature` (`.drf` + Undo/Redo), Sketch Mode interaktif (`XY`/`XZ`/`YZ`/`Face`, warna biru/hijau/kuning/merah). |
 | F-203 | Pohon fitur parametrik (history-based): extrude, revolve, sweep, loft, hole, rib, shell, draft, fillet, chamfer, pattern | 3C | `V1.0` | belum | Penamaan topologi stabil |
 | F-204 | Direct / Synchronous modeling (push/pull face, move/offset/delete face tanpa syarat history) | 3C | `V1.0` | belum | Versi dasar di 3C |
 | F-205 | Operasi Boolean solid (union, subtract, intersect, split) | 3C | `V1.0` | belum |  |
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (Tahap 3A selesai di lokal, menunggu konfirmasi sebelum Tahap 3B): **22 / 136 fitur** berstatus `teruji`, **23 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`, `F-201`, `F-202`), **91 / 136** `belum`. Kolom `Target Rilis` memisahkan **62 `V1.0`** dan **74 `V2.0+`** tanpa menghapus satu pun baris.*
+*Ringkasan progres saat ini (Tahap 3B selesai di lokal, menunggu konfirmasi sebelum Tahap 3C): **23 / 136 fitur** berstatus `teruji`, **22 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`, `F-201`), **91 / 136** `belum`. Kolom `Target Rilis` memisahkan **62 `V1.0`** dan **74 `V2.0+`** tanpa menghapus satu pun baris.*

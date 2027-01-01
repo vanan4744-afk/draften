@@ -675,6 +675,16 @@ fn route_request(
                 Err(e) => ("422 Unprocessable Entity", err_json(&e)),
             }
         }
+        ("POST", "/api/sketch/solve") => {
+            let mut sketch: dc_doc::SketchData = match serde_json::from_slice(body) {
+                Ok(v) => v,
+                Err(e) => return ("400 Bad Request", err_json(&e.to_string())),
+            };
+            match sketch.solve_and_update() {
+                Ok(report) => serialize_ok(&report),
+                Err(e) => ("422 Unprocessable Entity", err_json(&e.to_string())),
+            }
+        }
         _ => ("404 Not Found", err_json("endpoint not found")),
     }
 }

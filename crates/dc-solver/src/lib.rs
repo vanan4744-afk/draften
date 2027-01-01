@@ -9,6 +9,11 @@
 //! - `OverConstrained { redundant }` (satisfied, but Jacobian rank < equations)
 //! - `Conflicting { max_residual, conflicting_constraints }` (final residual > `SKETCH_SOLVER_TOL`)
 
+pub mod profile;
+pub use profile::{
+    detect_closed_loops, ClosedLoop, LoopWinding, SketchEntityId, SketchPrimitive2D,
+};
+
 use dc_math::tolerance::SKETCH_SOLVER_TOL;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,7 +23,7 @@ pub type SketchPointId = u32;
 pub type CircleVarId = u32;
 pub type ConstraintId = u32;
 
-const MAX_LM_ITERATIONS: usize = 120;
+const MAX_LM_ITERATIONS: usize = 160;
 const FINITE_DIFF_STEP: f64 = 1e-7;
 const RANK_REL_TOL: f64 = 1e-9;
 
@@ -32,6 +37,8 @@ pub enum SolverError {
     NonFiniteValue,
     #[error("invalid negative or zero dimension: {0}")]
     InvalidDimension(f64),
+    #[error("numerical instability detected in solver (NaN/Inf guarded)")]
+    NumericalInstability,
 }
 
 /// 2D point variable solved in internal millimeters (`f64`).
@@ -109,6 +116,31 @@ pub enum Constraint2D {
         circle: CircleVarId,
         radius_mm: f64,
     },
+    Tangent {
+        id: ConstraintId,
+        line_a: SketchPointId,
+        line_b: SketchPointId,
+        circle: CircleVarId,
+    },
+    Concentric {
+        id: ConstraintId,
+        circle_a: CircleVarId,
+        circle_b: CircleVarId,
+    },
+    Angle {
+        id: ConstraintId,
+        a1: SketchPointId,
+        a2: SketchPointId,
+        b1: SketchPointId,
+        b2: SketchPointId,
+        angle_rad: f64,
+    },
+    Midpoint {
+        id: ConstraintId,
+        mid: SketchPointId,
+        a: SketchPointId,
+        b: SketchPointId,
+    },
 }
 
 impl Constraint2D {
@@ -122,20 +154,29 @@ impl Constraint2D {
             | Self::Parallel { id, .. }
             | Self::Perpendicular { id, .. }
             | Self::EqualLength { id, .. }
-            | Self::Radius { id, .. } => *id,
+            | Self::Radius { id, .. }
+            | Self::Tangent { id, .. }
+            | Self::Concentric { id, .. }
+            | Self::Angle { id, .. }
+            | Self::Midpoint { id, .. } => *id,
         }
     }
 
     fn equation_count(&self) -> usize {
         match self {
-            Self::FixedPoint { .. } | Self::Coincident { .. } => 2,
+            Self::FixedPoint { .. }
+            | Self::Coincident { .. }
+            | Self::Concentric { .. }
+            | Self::Midpoint { .. } => 2,
             Self::Horizontal { .. }
             | Self::Vertical { .. }
             | Self::Distance { .. }
             | Self::Parallel { .. }
             | Self::Perpendicular { .. }
             | Self::EqualLength { .. }
-            | Self::Radius { .. } => 1,
+            | Self::Radius { .. }
+            | Self::Tangent { .. }
+            | Self::Angle { .. } => 1,
         }
     }
 }
@@ -265,6 +306,49 @@ impl SketchSystem2D {
                 if !radius_mm.is_finite() || *radius_mm <= 0.0 {
                     return Err(SolverError::InvalidDimension(*radius_mm));
                 }
+            }
+            Constraint2D::Tangent {
+                line_a,
+                line_b,
+                circle,
+                ..
+            } => {
+                self.ensure_point(*line_a)?;
+                self.ensure_point(*line_b)?;
+                if !self.circles.contains_key(circle) {
+                    return Err(SolverError::UnknownCircle(*circle));
+                }
+            }
+            Constraint2D::Concentric {
+                circle_a, circle_b, ..
+            } => {
+                if !self.circles.contains_key(circle_a) {
+                    return Err(SolverError::UnknownCircle(*circle_a));
+                }
+                if !self.circles.contains_key(circle_b) {
+                    return Err(SolverError::UnknownCircle(*circle_b));
+                }
+            }
+            Constraint2D::Angle {
+                a1,
+                a2,
+                b1,
+                b2,
+                angle_rad,
+                ..
+            } => {
+                self.ensure_point(*a1)?;
+                self.ensure_point(*a2)?;
+                self.ensure_point(*b1)?;
+                self.ensure_point(*b2)?;
+                if !angle_rad.is_finite() {
+                    return Err(SolverError::NonFiniteValue);
+                }
+            }
+            Constraint2D::Midpoint { mid, a, b, .. } => {
+                self.ensure_point(*mid)?;
+                self.ensure_point(*a)?;
+                self.ensure_point(*b)?;
             }
         }
         self.constraints.push(constraint);
@@ -554,6 +638,89 @@ impl SketchSystem2D {
                         .unwrap_or(cv.radius_mm);
                     r.push(cur - radius_mm);
                 }
+                Constraint2D::Tangent {
+                    line_a,
+                    line_b,
+                    circle,
+                    ..
+                } => {
+                    let (x1, y1) = self.point_xy(*line_a, x_vec, pt_map)?;
+                    let (x2, y2) = self.point_xy(*line_b, x_vec, pt_map)?;
+                    let cv = self
+                        .circles
+                        .get(circle)
+                        .ok_or(SolverError::UnknownCircle(*circle))?;
+                    let (cx, cy) = self.point_xy(cv.center, x_vec, pt_map)?;
+                    let rad = cir_map
+                        .get(circle)
+                        .and_then(|o| o.map(|i| x_vec[i]))
+                        .unwrap_or(cv.radius_mm);
+                    let dx = x2 - x1;
+                    let dy = y2 - y1;
+                    let len = dx.hypot(dy);
+                    if len < 1e-12 {
+                        r.push(0.0);
+                    } else {
+                        let signed_dist = (dx * (cy - y1) - dy * (cx - x1)) / len;
+                        r.push(signed_dist.abs() - rad);
+                    }
+                }
+                Constraint2D::Concentric {
+                    circle_a, circle_b, ..
+                } => {
+                    let ca = self
+                        .circles
+                        .get(circle_a)
+                        .ok_or(SolverError::UnknownCircle(*circle_a))?;
+                    let cb = self
+                        .circles
+                        .get(circle_b)
+                        .ok_or(SolverError::UnknownCircle(*circle_b))?;
+                    let (ax, ay) = self.point_xy(ca.center, x_vec, pt_map)?;
+                    let (bx, by) = self.point_xy(cb.center, x_vec, pt_map)?;
+                    r.push(ax - bx);
+                    r.push(ay - by);
+                }
+                Constraint2D::Angle {
+                    a1,
+                    a2,
+                    b1,
+                    b2,
+                    angle_rad,
+                    ..
+                } => {
+                    let (x1, y1) = self.point_xy(*a1, x_vec, pt_map)?;
+                    let (x2, y2) = self.point_xy(*a2, x_vec, pt_map)?;
+                    let (x3, y3) = self.point_xy(*b1, x_vec, pt_map)?;
+                    let (x4, y4) = self.point_xy(*b2, x_vec, pt_map)?;
+                    let ux = x2 - x1;
+                    let uy = y2 - y1;
+                    let vx = x4 - x3;
+                    let vy = y4 - y3;
+                    let denom = ux.hypot(uy) * vx.hypot(vy);
+                    if denom < 1e-12 {
+                        r.push(0.0);
+                    } else {
+                        let (sa, ca) = angle_rad.sin_cos();
+                        let cross = (ux * vy - uy * vx) / denom;
+                        let dot_p = (ux * vx + uy * vy) / denom;
+                        // sin(theta)*cos(actual) - cos(theta)*sin(actual) = sin(theta - actual)
+                        r.push(sa * dot_p - ca * cross);
+                    }
+                }
+                Constraint2D::Midpoint { mid, a, b, .. } => {
+                    let (mx, my) = self.point_xy(*mid, x_vec, pt_map)?;
+                    let (ax, ay) = self.point_xy(*a, x_vec, pt_map)?;
+                    let (bx, by) = self.point_xy(*b, x_vec, pt_map)?;
+                    r.push(mx - 0.5 * (ax + bx));
+                    r.push(my - 0.5 * (ay + by));
+                }
+            }
+        }
+        // Guard against any NaN/Inf propagating into LM normal equations
+        for val in &mut r {
+            if !val.is_finite() {
+                return Err(SolverError::NumericalInstability);
             }
         }
         Ok(r)
@@ -576,7 +743,8 @@ impl SketchSystem2D {
             let rp = self.eval_residuals(&perturbed, pt_map, cir_map)?;
             perturbed[col] = x_vec[col];
             for row in 0..m {
-                j[row * n + col] = (rp[row] - base_r[row]) / h;
+                let deriv = (rp[row] - base_r[row]) / h;
+                j[row * n + col] = if deriv.is_finite() { deriv } else { 0.0 };
             }
         }
         Ok(j)
@@ -850,6 +1018,124 @@ mod tests {
         assert!((p4.1.abs() - 30.0).abs() <= SKETCH_SOLVER_TOL);
         let r1 = res.radii.get(&1).copied().ok_or("missing r1")?;
         assert!((r1 - 15.0).abs() <= SKETCH_SOLVER_TOL);
+        Ok(())
+    }
+
+    #[test]
+    fn tangent_line_to_circle_converges_from_far_guess() -> Result<(), Box<dyn std::error::Error>> {
+        let mut sys = SketchSystem2D::new();
+        sys.add_point(1, 0.0, 0.0, true)?;
+        sys.add_point(2, 50.0, 0.0, true)?; // horizontal baseline y = 0
+        sys.add_point(3, 25.0, 38.0, false)?; // wild guess far from tangent
+        sys.add_circle(1, 3, 12.0, true)?;
+
+        sys.add_constraint(Constraint2D::Tangent {
+            id: 1,
+            line_a: 1,
+            line_b: 2,
+            circle: 1,
+        })?;
+        let res = sys.solve()?;
+        assert!(
+            res.max_residual <= SKETCH_SOLVER_TOL,
+            "res={}",
+            res.max_residual
+        );
+        let c = res.points.get(&3).ok_or("missing center")?;
+        assert!((c.1.abs() - 12.0).abs() <= SKETCH_SOLVER_TOL);
+        Ok(())
+    }
+
+    #[test]
+    fn concentric_and_midpoint_solve_accurately() -> Result<(), Box<dyn std::error::Error>> {
+        let mut sys = SketchSystem2D::new();
+        sys.add_point(1, 0.0, 0.0, true)?;
+        sys.add_point(2, 40.0, 20.0, true)?;
+        sys.add_point(3, 5.0, 45.0, false)?; // circle A center
+        sys.add_point(4, 33.0, -9.0, false)?; // circle B center
+        sys.add_circle(1, 3, 8.0, true)?;
+        sys.add_circle(2, 4, 14.0, true)?;
+
+        sys.add_constraint(Constraint2D::Midpoint {
+            id: 1,
+            mid: 3,
+            a: 1,
+            b: 2,
+        })?;
+        sys.add_constraint(Constraint2D::Concentric {
+            id: 2,
+            circle_a: 1,
+            circle_b: 2,
+        })?;
+
+        let res = sys.solve()?;
+        assert_eq!(res.status, SolveStatus::FullyConstrained);
+        let a = res.points.get(&3).ok_or("missing p3")?;
+        let b = res.points.get(&4).ok_or("missing p4")?;
+        assert!((a.0 - 20.0).abs() <= SKETCH_SOLVER_TOL);
+        assert!((a.1 - 10.0).abs() <= SKETCH_SOLVER_TOL);
+        assert!((b.0 - 20.0).abs() <= SKETCH_SOLVER_TOL);
+        assert!((b.1 - 10.0).abs() <= SKETCH_SOLVER_TOL);
+        Ok(())
+    }
+
+    #[test]
+    fn angle_constraint_converges_from_perturbed_guess() -> Result<(), Box<dyn std::error::Error>> {
+        let mut sys = SketchSystem2D::new();
+        sys.add_point(1, 0.0, 0.0, true)?;
+        sys.add_point(2, 50.0, 0.0, true)?;
+        sys.add_point(3, 42.0, 6.0, false)?; // perturbed guess near 8°, target 60°
+
+        sys.add_constraint(Constraint2D::Distance {
+            id: 1,
+            a: 1,
+            b: 3,
+            length_mm: 50.0,
+        })?;
+        sys.add_constraint(Constraint2D::Angle {
+            id: 2,
+            a1: 1,
+            a2: 2,
+            b1: 1,
+            b2: 3,
+            angle_rad: std::f64::consts::FRAC_PI_3, // 60°
+        })?;
+
+        let res = sys.solve()?;
+        assert_eq!(res.status, SolveStatus::FullyConstrained);
+        let p3 = res.points.get(&3).ok_or("missing p3")?;
+        let actual_deg = p3.1.atan2(p3.0).to_degrees();
+        assert!((actual_deg - 60.0).abs() < 1e-4, "got {actual_deg}°");
+        Ok(())
+    }
+
+    #[test]
+    fn degenerate_zero_length_segment_never_produces_nan_or_inf(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut sys = SketchSystem2D::new();
+        sys.add_point(1, 10.0, 10.0, true)?;
+        sys.add_point(2, 10.0, 10.0, false)?; // coincident = zero-length!
+        sys.add_point(3, 20.0, 10.0, true)?;
+        sys.add_circle(1, 3, 5.0, true)?;
+        sys.add_constraint(Constraint2D::Angle {
+            id: 1,
+            a1: 1,
+            a2: 2,
+            b1: 1,
+            b2: 3,
+            angle_rad: 0.7,
+        })?;
+        sys.add_constraint(Constraint2D::Tangent {
+            id: 2,
+            line_a: 1,
+            line_b: 2,
+            circle: 1,
+        })?;
+        let res = sys.solve()?;
+        assert!(res.max_residual.is_finite());
+        for (x, y) in res.points.values() {
+            assert!(x.is_finite() && y.is_finite());
+        }
         Ok(())
     }
 }

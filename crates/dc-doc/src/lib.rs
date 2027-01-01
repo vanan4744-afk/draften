@@ -5,6 +5,7 @@ pub mod dag;
 pub mod document;
 pub mod drafting;
 pub mod entity;
+pub mod sketch;
 pub mod topo_ref;
 
 pub use block::{transform_block_child, BlockDef, BlockId};
@@ -17,6 +18,7 @@ pub use entity::{
     ColorRgba, Entity, EntityId, EntityKind, GeometryError, HatchPattern, Layer, LayerId, LineType,
     RationaleNote,
 };
+pub use sketch::{SketchData, SketchPlane, SketchSolveReport};
 pub use topo_ref::{
     compute_topo_signature, HistoryEntry, HistoryMapping, HistoryTransition, TopoKind, TopoRef,
     TopoRole,

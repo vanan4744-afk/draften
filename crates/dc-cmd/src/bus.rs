@@ -25,6 +25,8 @@ pub enum CommandError {
     Geometry(#[from] dc_doc::GeometryError),
     #[error("DAG error: {0}")]
     Dag(#[from] DagError),
+    #[error("sketch solver error: {0}")]
+    SketchSolve(String),
     #[error("modify error: {0}")]
     Modify(#[from] ModifyError),
     #[error("a preview transaction is already active")]
@@ -806,6 +808,42 @@ fn apply_payload(
                 .cloned()
                 .ok_or(DagError::UnknownNode(*id))?;
             doc.feature_dag.set_parameter(*id, *value_mm)?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RestoreFeature(prev)
+        }
+        CommandPayload::AddSketchFeature {
+            id,
+            name,
+            sketch,
+            depends_on,
+        } => {
+            let mut solved = sketch.clone();
+            solved
+                .solve_and_update()
+                .map_err(|e| CommandError::SketchSolve(e.to_string()))?;
+            doc.feature_dag.add_node(
+                *id,
+                name.clone(),
+                DagNodeKind::SketchFeature { sketch: solved },
+                depends_on.clone(),
+            )?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RemoveFeature(*id)
+        }
+        CommandPayload::UpdateSketchFeature { id, sketch } => {
+            let prev = doc
+                .feature_dag
+                .nodes
+                .get(id)
+                .cloned()
+                .ok_or(DagError::UnknownNode(*id))?;
+            let mut solved = sketch.clone();
+            solved
+                .solve_and_update()
+                .map_err(|e| CommandError::SketchSolve(e.to_string()))?;
+            doc.feature_dag.update_sketch(*id, solved)?;
             let _ = doc.feature_dag.recompute_dirty()?;
             doc.touch();
             InverseAction::RestoreFeature(prev)

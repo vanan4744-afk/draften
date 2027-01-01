@@ -22,6 +22,9 @@ import type {
   ProjectionAngle,
   RibbonTabId,
   ServerState,
+  SketchConstraint2D,
+  SketchData,
+  SketchPlane,
   SolverDemoResponse,
   ThemeName,
   ThemeTokens,
@@ -30,6 +33,7 @@ import type {
   ViewPreset,
 } from './types';
 import { formatMm } from './types';
+import { createStarterSketch, SketchEditor, type SketchToolId } from './sketcher';
 import { DraftingViewport } from './viewport';
 import { Viewport3D } from './webgl3d';
 
@@ -56,7 +60,8 @@ class DraftenApp {
   private readonly root: HTMLElement;
   private viewport: DraftingViewport | null = null;
   private viewport3d: Viewport3D | null = null;
-  private viewportMode: '2d' | '3d' = '2d';
+  private sketchEditor: SketchEditor | null = null;
+  private viewportMode: '2d' | '3d' | 'sketch' = '2d';
   private lastSolverDemo: SolverDemoResponse | null = null;
   private lastPickHit: PickHit | null = null;
   private lastPickMessage = '';
@@ -206,9 +211,11 @@ class DraftenApp {
           <section class="viewport-frame" id="viewport-frame">
             <canvas class="viewport-canvas" id="cad-canvas" aria-label="Drafting viewport"></canvas>
             <canvas class="viewport-canvas" id="cad-canvas-3d" aria-label="3D Shaded viewport" hidden></canvas>
+            <canvas class="viewport-canvas" id="cad-canvas-sketch" aria-label="Parametric Sketch viewport" hidden></canvas>
             <div class="vp-mode-hud" id="vp-mode-hud">
               <button type="button" class="vp-mode-chip active" data-vpmode="2d">2D</button>
               <button type="button" class="vp-mode-chip" data-vpmode="3d">3D</button>
+              <button type="button" class="vp-mode-chip" data-vpmode="sketch">Sketsa</button>
               <span class="vp-backend-badge" id="vp-backend-badge">Canvas 2D</span>
             </div>
             <div class="vp-pick-toast" id="vp-pick-toast" hidden></div>
@@ -302,9 +309,38 @@ class DraftenApp {
       }
     }
 
+    const canvasSketch = this.root.querySelector<HTMLCanvasElement>('#cad-canvas-sketch');
+    if (canvasSketch) {
+      this.sketchEditor = new SketchEditor(canvasSketch, this.themeTokens, {
+        onSolveRequest: async (sk: SketchData) => {
+          try {
+            return await draftenApi.solveSketch(sk);
+          } catch (err) {
+            this.logMessage(`Sketch solver error: ${String(err)}`);
+            return null;
+          }
+        },
+        onChange: () => {
+          this.updateViewportHud();
+          this.refreshRibbon();
+        },
+      });
+      const frame = this.root.querySelector<HTMLElement>('#viewport-frame');
+      if (frame) {
+        const ro2 = new ResizeObserver(() => {
+          if (this.viewportMode === 'sketch') {
+            const rect = frame.getBoundingClientRect();
+            this.sketchEditor?.resize(rect.width, rect.height);
+          }
+        });
+        ro2.observe(frame);
+      }
+    }
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-vpmode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const m = btn.dataset.vpmode === '3d' ? '3d' : '2d';
+        const raw = btn.dataset.vpmode;
+        const m: '2d' | '3d' | 'sketch' = raw === '3d' ? '3d' : raw === 'sketch' ? 'sketch' : '2d';
         void this.setViewportMode(m);
       });
     });
@@ -340,6 +376,7 @@ class DraftenApp {
       applyThemeToDocument(this.themeName, this.themeTokens);
       this.viewport?.setTheme(this.themeTokens);
         this.viewport3d?.setTheme(this.themeTokens);
+    this.sketchEditor?.setTheme(this.themeTokens);
       this.renderSettingsBody();
       this.refreshRibbon();
     });
@@ -838,6 +875,66 @@ class DraftenApp {
         return fullModifyPanel;
       case 'model': {
         const isId = this.locale === 'id';
+        if (this.viewportMode === 'sketch' && this.sketchEditor) {
+          const sk = this.sketchEditor;
+          const pt = sk.sketch.plane.plane_type;
+          const planePanel = `
+            <div class="ribbon-panel">
+              <div class="panel-tools">
+                <button class="tool-btn compact ${pt === 'xy' ? 'active' : ''}" data-act="sk-plane-xy" type="button">XY</button>
+                <button class="tool-btn compact ${pt === 'xz' ? 'active' : ''}" data-act="sk-plane-xz" type="button">XZ</button>
+                <button class="tool-btn compact ${pt === 'yz' ? 'active' : ''}" data-act="sk-plane-yz" type="button">YZ</button>
+                <button class="tool-btn compact ${pt === 'planar_face' ? 'active' : ''}" data-act="sk-plane-face" type="button" title="${isId ? 'Gunakan bidang terpilih BVH (TopoRef)' : 'Use picked BVH planar face'}">Face</button>
+              </div>
+              <div class="panel-label">${isId ? 'Bidang Sketsa' : 'Sketch Plane'}</div>
+            </div>
+          `;
+          const drawPanel = `
+            <div class="ribbon-panel">
+              <div class="panel-tools">
+                <button class="tool-btn compact ${sk.tool === 'select' ? 'active' : ''}" data-act="sk-tool-select" type="button">${isId ? 'Pilih' : 'Sel'}</button>
+                <button class="tool-btn compact ${sk.tool === 'line' ? 'active' : ''}" data-act="sk-tool-line" type="button">${isId ? 'Garis' : 'Line'}</button>
+                <button class="tool-btn compact ${sk.tool === 'rect' ? 'active' : ''}" data-act="sk-tool-rect" type="button">${isId ? 'Persegi' : 'Rect'}</button>
+                <button class="tool-btn compact ${sk.tool === 'circle' ? 'active' : ''}" data-act="sk-tool-circle" type="button">${isId ? 'Lingk.' : 'Cir'}</button>
+                <button class="tool-btn compact ${sk.tool === 'arc' ? 'active' : ''}" data-act="sk-tool-arc" type="button">${isId ? 'Busur' : 'Arc'}</button>
+              </div>
+              <div class="panel-label">${isId ? 'Alat Sketsa' : 'Sketch Draw'}</div>
+            </div>
+          `;
+          const conPanel = `
+            <div class="ribbon-panel">
+              <div class="panel-tools">
+                <button class="tool-btn compact" data-act="sk-con-horizontal" type="button" title="Horizontal">H</button>
+                <button class="tool-btn compact" data-act="sk-con-vertical" type="button" title="Vertical">V</button>
+                <button class="tool-btn compact" data-act="sk-con-distance" type="button" title="Distance">L</button>
+                <button class="tool-btn compact" data-act="sk-con-radius" type="button" title="Radius">R</button>
+                <button class="tool-btn compact" data-act="sk-con-parallel" type="button" title="Parallel">∥</button>
+                <button class="tool-btn compact" data-act="sk-con-perpendicular" type="button" title="Perpendicular">⊥</button>
+                <button class="tool-btn compact" data-act="sk-con-equal_length" type="button" title="Equal Length">=</button>
+                <button class="tool-btn compact" data-act="sk-con-tangent" type="button" title="Tangent">TAN</button>
+                <button class="tool-btn compact" data-act="sk-con-concentric" type="button" title="Concentric">CON</button>
+                <button class="tool-btn compact" data-act="sk-con-angle" type="button" title="Angle 45°">∠</button>
+                <button class="tool-btn compact" data-act="sk-con-midpoint" type="button" title="Midpoint">MID</button>
+                <button class="tool-btn compact" data-act="sk-conflict-demo" type="button" style="color:#dc2626" title="${isId ? 'Uji konflik dimensi' : 'Test conflicting constraint'}">${isId ? 'Konflik' : 'Err'}</button>
+              </div>
+              <div class="panel-label">Constraint (f64)</div>
+            </div>
+          `;
+          const actPanel = `
+            <div class="ribbon-panel">
+              <div class="panel-tools">
+                <button class="tool-btn" data-act="sk-save-dag" type="button">
+                  ${renderIcon('save', 'create')}
+                  <span>${isId ? 'Simpan DAG' : 'Save DAG'}</span>
+                </button>
+                <button class="tool-btn compact" data-act="sk-reset" type="button">Reset</button>
+                <button class="tool-btn compact" data-act="sk-exit" type="button">3D</button>
+              </div>
+              <div class="panel-label">${isId ? 'Komit' : 'Commit'}</div>
+            </div>
+          `;
+          return planePanel + drawPanel + conPanel + actPanel;
+        }
         const solidsPanel = `
           <div class="ribbon-panel">
             <div class="panel-tools">
@@ -856,6 +953,10 @@ class DraftenApp {
               <button class="tool-btn" data-act="solid-cone" type="button">
                 ${renderIcon('polygon', 'mono')}
                 <span>${isId ? 'Kerucut' : 'Cone'}</span>
+              </button>
+              <button class="tool-btn" data-act="open-sketch-mode" type="button">
+                ${renderIcon('sketch3d', 'precision')}
+                <span>${isId ? 'Sketsa 2D' : '2D Sketch'}</span>
               </button>
               <button class="tool-btn ${this.viewportMode === '3d' ? 'active' : ''}" data-act="toggle-vp-3d" type="button">
                 ${renderIcon('iso', 'precision')}
@@ -1094,6 +1195,63 @@ class DraftenApp {
             break;
           case 'solver-conflicting':
             void this.runSolverCheck('conflicting');
+            break;
+          case 'open-sketch-mode':
+            void this.setViewportMode('sketch');
+            break;
+          case 'sk-exit':
+            void this.setViewportMode('3d');
+            break;
+          case 'sk-plane-xy':
+            this.sketchEditor?.setPlane({ plane_type: 'xy' });
+            break;
+          case 'sk-plane-xz':
+            this.sketchEditor?.setPlane({ plane_type: 'xz' });
+            break;
+          case 'sk-plane-yz':
+            this.sketchEditor?.setPlane({ plane_type: 'yz' });
+            break;
+          case 'sk-plane-face':
+            this.setSketchPlaneFromPickedFace();
+            break;
+          case 'sk-tool-select':
+          case 'sk-tool-line':
+          case 'sk-tool-rect':
+          case 'sk-tool-circle':
+          case 'sk-tool-arc':
+            this.sketchEditor?.setTool(act.replace('sk-tool-', '') as SketchToolId);
+            this.refreshRibbon();
+            break;
+          case 'sk-con-horizontal':
+          case 'sk-con-vertical':
+          case 'sk-con-distance':
+          case 'sk-con-radius':
+          case 'sk-con-parallel':
+          case 'sk-con-perpendicular':
+          case 'sk-con-equal_length':
+          case 'sk-con-tangent':
+          case 'sk-con-concentric':
+          case 'sk-con-angle':
+          case 'sk-con-midpoint':
+            if (this.sketchEditor) {
+              const kind = act.replace('sk-con-', '') as SketchConstraint2D['kind'];
+              void this.sketchEditor.addConstraintByKind(kind).then((msg) => {
+                this.logMessage(msg);
+                this.updateViewportHud();
+              });
+            }
+            break;
+          case 'sk-conflict-demo':
+            void this.sketchEditor?.injectConflictDemo().then(() => {
+              this.logMessage('Sketch: conflicting constraint injected (red highlight)');
+              this.updateViewportHud();
+            });
+            break;
+          case 'sk-reset':
+            this.sketchEditor?.loadSketch(createStarterSketch(), null);
+            break;
+          case 'sk-save-dag':
+            void this.saveCurrentSketchToDag();
             break;
           case 'undo':
             void this.doUndo();
@@ -1423,26 +1581,46 @@ class DraftenApp {
             : dagNodes
                 .map((node) => {
                   let desc: string = node.kind.node_type;
+                  let badgeCls = node.dirty ? 'dirty' : 'clean';
+                  let badgeTxt = node.dirty ? 'dirty' : `ev:${node.eval_count}`;
+                  let extraBtn = '';
                   if (node.kind.node_type === 'solid_primitive') {
                     const p = node.kind.primitive;
                     if (p.shape === 'box') desc = `Box ${p.width_mm}×${p.depth_mm}×${p.height_mm} mm`;
                     else if (p.shape === 'cylinder') desc = `Cyl R${p.radius_mm} H${p.height_mm} mm`;
                     else if (p.shape === 'sphere') desc = `Sphere R${p.radius_mm} mm`;
                     else desc = `Cone R${p.base_radius_mm}/${p.top_radius_mm ?? 0} H${p.height_mm}`;
+                    extraBtn = `<div class="mini-form-row"><button type="button" class="mini-secondary-btn" data-fbump="${node.id}" style="flex:1">${isId ? '+10 mm Tinggi/Radius' : '+10 mm Size'}</button></div>`;
+                  } else if (node.kind.node_type === 'sketch_feature') {
+                    const sk = node.kind.sketch;
+                    const lpCount = sk.closed_loops?.length ?? 0;
+                    const pl = sk.plane.plane_type.toUpperCase();
+                    desc = `Sketch ${pl} · ${sk.entities.length} geo · ${lpCount} ${isId ? 'profil' : 'loop'}`;
+                    const st = sk.last_status;
+                    if (st?.status === 'fully_constrained') {
+                      badgeCls = 'fully';
+                      badgeTxt = 'FULLY';
+                    } else if (st?.status === 'conflicting') {
+                      badgeCls = 'conflict';
+                      badgeTxt = 'ERR';
+                    } else if (st?.status === 'over_constrained') {
+                      badgeCls = 'over';
+                      badgeTxt = `OVR+${st.redundant}`;
+                    } else if (st?.status === 'under_constrained') {
+                      badgeCls = 'under';
+                      badgeTxt = `DOF:${st.dof}`;
+                    }
+                    extraBtn = `<div class="mini-form-row"><button type="button" class="mini-secondary-btn" data-fedit-sk="${node.id}" style="flex:1">${isId ? 'Edit Sketsa' : 'Edit Sketch'}</button></div>`;
                   }
                   return `
                     <div class="layer-card">
                       <div class="layer-top">
                         <span class="layer-name-btn" style="cursor:default">${this.esc(node.name)}</span>
-                        <span class="dag-badge ${node.dirty ? 'dirty' : 'clean'}">${node.dirty ? 'dirty' : `ev:${node.eval_count}`}</span>
+                        <span class="dag-badge ${badgeCls}">${badgeTxt}</span>
                         <button type="button" class="icon-mini-btn" data-fdel="${node.id}" title="${t.tools.delete}">${renderIcon('delete', 'danger', 12)}</button>
                       </div>
                       <div style="font-size:10px;color:var(--dc-text-muted)">${this.esc(desc)}</div>
-                      ${
-                        node.kind.node_type === 'solid_primitive'
-                          ? `<div class="mini-form-row"><button type="button" class="mini-secondary-btn" data-fbump="${node.id}" style="flex:1">${isId ? '+10 mm Tinggi/Radius' : '+10 mm Size'}</button></div>`
-                          : ''
-                      }
+                      ${extraBtn}
                     </div>
                   `;
                 })
@@ -1557,6 +1735,16 @@ class DraftenApp {
       btn.addEventListener('click', () => {
         const id = btn.dataset.fbump;
         if (id) void this.bumpSolidDimension(id);
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-fedit-sk]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.feditSk;
+        const node = id ? this.state?.document.feature_dag?.nodes[id] : undefined;
+        if (node && node.kind.node_type === 'sketch_feature' && this.sketchEditor) {
+          this.sketchEditor.loadSketch(node.kind.sketch, node.id);
+          void this.setViewportMode('sketch');
+        }
       });
     });
 
@@ -1901,6 +2089,7 @@ class DraftenApp {
           applyThemeToDocument(this.themeName, this.themeTokens);
           this.viewport?.setTheme(this.themeTokens);
         this.viewport3d?.setTheme(this.themeTokens);
+    this.sketchEditor?.setTheme(this.themeTokens);
           this.saveThemePreference();
           this.renderSettingsBody();
           this.logMessage(`Theme imported: ${file.name}`);
@@ -2044,6 +2233,7 @@ class DraftenApp {
     applyThemeToDocument(name, this.themeTokens);
     this.viewport?.setTheme(this.themeTokens);
     this.viewport3d?.setTheme(this.themeTokens);
+    this.sketchEditor?.setTheme(this.themeTokens);
     this.saveThemePreference();
   }
 
@@ -2111,19 +2301,27 @@ class DraftenApp {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  private async setViewportMode(mode: '2d' | '3d'): Promise<void> {
+  private async setViewportMode(mode: '2d' | '3d' | 'sketch'): Promise<void> {
     this.viewportMode = mode;
     const c2d = this.root.querySelector<HTMLCanvasElement>('#cad-canvas');
     const c3d = this.root.querySelector<HTMLCanvasElement>('#cad-canvas-3d');
+    const csk = this.root.querySelector<HTMLCanvasElement>('#cad-canvas-sketch');
     if (c2d) c2d.hidden = mode !== '2d';
     if (c3d) c3d.hidden = mode !== '3d';
+    if (csk) csk.hidden = mode !== 'sketch';
+    const frame = this.root.querySelector<HTMLElement>('#viewport-frame');
     if (mode === '3d') {
-      const frame = this.root.querySelector<HTMLElement>('#viewport-frame');
       if (frame) {
         const rect = frame.getBoundingClientRect();
         this.viewport3d?.resize(rect.width, rect.height);
       }
       await this.syncMesh3dBinary();
+    } else if (mode === 'sketch') {
+      if (frame) {
+        const rect = frame.getBoundingClientRect();
+        this.sketchEditor?.resize(rect.width, rect.height);
+      }
+      await this.sketchEditor?.solveNow();
     }
     this.updateViewportHud();
     this.refreshRibbon();
@@ -2146,9 +2344,30 @@ class DraftenApp {
     });
     const badge = this.root.querySelector<HTMLElement>('#vp-backend-badge');
     if (badge) {
+      badge.className = 'vp-backend-badge';
       if (this.viewportMode === '3d' && this.viewport3d) {
         const s = this.viewport3d.getMeshSummary();
         badge.textContent = `${this.viewport3d.backendName} · ${s.triangles} tri · ${s.bytes} B`;
+      } else if (this.viewportMode === 'sketch' && this.sketchEditor) {
+        const st = this.sketchEditor.lastReport?.result.status ?? this.sketchEditor.sketch.last_status;
+        const loops = this.sketchEditor.lastReport?.closed_loops ?? this.sketchEditor.sketch.closed_loops ?? [];
+        const totalArea = loops.reduce((s, l) => s + Math.abs(l.signed_area_mm2), 0);
+        const pl = this.sketchEditor.sketch.plane.plane_type.toUpperCase();
+        let statusText = 'UNDER';
+        if (st?.status === 'fully_constrained') {
+          badge.classList.add('st-fully');
+          statusText = 'FULLY';
+        } else if (st?.status === 'conflicting') {
+          badge.classList.add('st-conflict');
+          statusText = `KONFLIK err=${st.max_residual.toFixed(2)}mm`;
+        } else if (st?.status === 'over_constrained') {
+          badge.classList.add('st-over');
+          statusText = `OVER +${st.redundant}`;
+        } else if (st?.status === 'under_constrained') {
+          badge.classList.add('st-under');
+          statusText = `UNDER DOF=${st.dof}`;
+        }
+        badge.textContent = `${pl} · ${statusText} · ${loops.length} profil (${totalArea.toFixed(0)} mm²)`;
       } else {
         badge.textContent = 'Canvas 2D';
       }
@@ -2164,6 +2383,53 @@ class DraftenApp {
       } else {
         toast.hidden = true;
       }
+    }
+  }
+
+  private setSketchPlaneFromPickedFace(): void {
+    if (!this.sketchEditor) return;
+    if (!this.lastPickHit) {
+      this.logMessage('Pilih muka solid di mode 3D terlebih dahulu untuk bidang TopoRef.');
+      return;
+    }
+    const plane: SketchPlane = {
+      plane_type: 'planar_face',
+      target: {
+        feature_id: '00000000-0000-0000-0000-000000000000',
+        kind: 'face',
+        role: 'side_face',
+        local_index: this.lastPickHit.face_id,
+        signature_hash: this.lastPickHit.face_id,
+      },
+      origin_mm: {
+        x: this.lastPickHit.hit_point_rte[0],
+        y: this.lastPickHit.hit_point_rte[1],
+        z: this.lastPickHit.hit_point_rte[2],
+      },
+      normal: [0, 0, 1],
+    };
+    this.sketchEditor.setPlane(plane);
+    this.logMessage(`Sketch plane → Picked Face #${this.lastPickHit.face_id}`);
+  }
+
+  private async saveCurrentSketchToDag(): Promise<void> {
+    if (!this.sketchEditor) return;
+    const sk = this.sketchEditor.sketch;
+    try {
+      const existingId = this.sketchEditor.editingFeatureId;
+      const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+      const next = existingId
+        ? await draftenApi.updateSketchFeature(existingId, sk)
+        : await draftenApi.addSketchFeature(`Sketsa ${count + 1}`, sk);
+      this.dockTab = 'features';
+      this.applyServerState(next);
+      this.logMessage(
+        existingId
+          ? 'Updated SketchFeature via CommandBus (Undo ready)'
+          : `Saved SketchFeature (${sk.plane.plane_type.toUpperCase()}) via CommandBus`,
+      );
+    } catch (err) {
+      this.logMessage(`Save sketch error: ${String(err)}`);
     }
   }
 

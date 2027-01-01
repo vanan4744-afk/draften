@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use dc_doc::{
     BlockDef, BlockId, ColorRgba, EntityId, EntityKind, FeatureNodeId, LayerId, LayoutMode,
     LineType, PaperLayout, PaperOrientation, PaperSize, PrimitiveSpec, ProjectionAngle,
-    RationaleNote,
+    RationaleNote, SketchData,
 };
 use dc_math::{DisplayUnit, FloatingOrigin, Point2, Point3};
 use serde::{Deserialize, Serialize};
@@ -212,6 +212,18 @@ pub enum CommandPayload {
         id: FeatureNodeId,
         value_mm: f64,
     },
+    AddSketchFeature {
+        #[serde(default = "FeatureNodeId::new")]
+        id: FeatureNodeId,
+        name: String,
+        sketch: SketchData,
+        #[serde(default)]
+        depends_on: Vec<FeatureNodeId>,
+    },
+    UpdateSketchFeature {
+        id: FeatureNodeId,
+        sketch: SketchData,
+    },
 }
 
 fn default_lineweight_mm() -> f64 {
@@ -264,6 +276,8 @@ impl CommandPayload {
             Self::UpdateSolidPrimitive { .. } => "update_solid_primitive",
             Self::DeleteFeature { .. } => "delete_feature",
             Self::SetParameter { .. } => "set_parameter",
+            Self::AddSketchFeature { .. } => "add_sketch_feature",
+            Self::UpdateSketchFeature { .. } => "update_sketch_feature",
         }
     }
 }

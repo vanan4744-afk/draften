@@ -547,3 +547,27 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
   - `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux sehingga biner desktop `src-tauri` Tahap 3A belum di-compile lokal (perintah IPC `get_scene_mesh_binary` siap diverifikasi di GitHub Actions).
   - Uji fisik di Windows/macOS/Android untuk Tahap 3A belum dijalankan.
   - **Berhenti menunggu persetujuan eksplisit pengguna sebelum masuk Tahap 3B.**
+
+### Tahap 3B (`F-202` — Sketcher Parametrik Interaktif & Constraint Solver Lengkap) — 2027-01-01
+- **Verifikasi CI Tahap 3A & `src-tauri`:**
+  - `acdae07` di-push ke `origin/main` → CI **`53143506582` `success`**.
+  - Job **`tauri-check`** (`cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`) ditambahkan di `.github/workflows/ci.yml` (`e0823e6`) → CI **`53143704859` `success` di ketiga job** (`UI Build` 9s, `Rust Core` 48s, **`Tauri v2 Shell Compile Check (src-tauri)`** 1m27s termasuk `get_scene_mesh_binary`).
+- **Fitur Tahap 3B selesai:**
+  1. **`crates/dc-solver` lengkap (`f64`, clean-room, 0 GPL):** menambah constraint **`Tangent`**, **`Concentric`**, **`Angle`**, dan **`Midpoint`** (total 13 jenis constraint), guard anti-`NaN`/`Inf` pada residual & Jacobian (`SolverError::NumericalInstability` + proteksi segmen panjang nol), serta uji konvergensi non-linear dari tebakan awal meleset.
+  2. **Detektor profil tertutup (`crates/dc-solver/src/profile.rs`):** `detect_closed_loops` (lingkaran & siklus garis/busur dengan toleransi terpusat `MERGE_TOL_MM` / `AREA_EPS_MM2`, menghitung `signed_area_mm2`, `perimeter_mm`, `winding`), siap dipakai `Extrude`/`Revolve` di Tahap 3C.
+  3. **`SketchFeature` di Document DAG & `.drf` (`crates/dc-doc/src/sketch.rs`, `dag.rs`, `dc-cmd`):** `SketchPlane` (`XY`, `XZ`, `YZ`, `PlanarFace { target: TopoRef, ... }`), `AddSketchFeature` & `UpdateSketchFeature` lewat `CommandBus::execute` dengan auto-solve + Undo/Redo atomik + kompatibilitas mundur `.drf` (`#[serde(default)]`).
+  4. **Endpoint & IPC live solve:** `POST /api/sketch/solve` (`dc-server`) & `#[tauri::command] solve_sketch_payload` (`src-tauri`).
+  5. **UI Sketch Mode Interaktif (`apps/desktop/src/sketcher.ts`):** pilih bidang (`XY`/`XZ`/`YZ`/`Face`), gambar (`Pilih` drag titik, `Garis`, `Persegi` auto-H/V, `Lingkaran`, `Busur`), toolbar 11 constraint + `Konflik`, warna status langsung di kanvas (**biru** = `UnderConstrained`, **hijau** = `FullyConstrained`, **kuning** = `OverConstrained`, **merah** = `Conflicting` + sorotan badge/segmen penyebab konflik), arsiran transparan profil tertutup, `Simpan DAG`, dan tombol `Edit Sketsa` di tab dock **`Fitur`**.
+- **0 dependensi eksternal baru.**
+- **Bukti uji:**
+  - `rustfmt --edition 2021 apps/desktop/src-tauri/src/lib.rs` & `cargo fmt --all` & `cargo clippy --workspace --all-targets -- -D warnings`: **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets`: **54 passed, 0 failed** (`10` `dc-solver`, `8` `dc-cmd` termasuk `stage_3b_sketch_feature_solves_detects_loops_and_undoes`, `6` `golden_geometry.rs`, `6` `dc-render`, `24` regresi lainnya).
+  - `npm --prefix apps/desktop run build`: **lolos** (`1.55s`, JS `187.86 kB`, CSS `18.76 kB`).
+  - Playwright E2E WebGL2/Canvas (`1280×760`): **`STAGE3B_E2E_PASSED`** — `XY · FULLY · 1 profil (2400 mm²)`, `Fitur1`, gambar lingkaran → `XY · UNDER DOF=3 · 2 profil (2714 mm²)`, `Konflik` → `XY · KONFLIK err=12.50mm · 2 profil (3214 mm²)`, Undo/Redo `Fitur0 -> Fitur1`, Dark `XZ · FULLY · 1 profil (2400 mm²)`, **`overflow: [1280,1280]`**, **`console: []`, `page: []`, `net: []`**.
+  - Screenshot nyata: `stage3b_sketch_light_fully.png`, `stage3b_sketch_light_under_circle.png`, `stage3b_sketch_light_conflict.png`, `stage3b_sketch_dark_fully.png`.
+- **Batasan jujur tersisa:**
+  - OCCT belum terpasang di VM Linux lokal (`F-201` tetap `sebagian`).
+  - `src-tauri` dengan perintah baru `solve_sketch_payload` belum di-compile lokal (`libwebkit2gtk-4.1-dev` tidak ada di VM); akan terverifikasi otomatis oleh job `tauri-check` saat di-push.
+  - Uji fisik di Windows/macOS/Android untuk Tahap 3B belum dijalankan.
+  - **Berhenti menunggu persetujuan eksplisit pengguna sebelum masuk Tahap 3C.**
+

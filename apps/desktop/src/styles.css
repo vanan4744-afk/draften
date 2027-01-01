@@ -847,6 +847,20 @@ html[data-mode='simple'] .side-dock {
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+.vp-backend-badge.st-under { border-color: #2563eb; color: #1d4ed8; font-weight: 700; }
+.vp-backend-badge.st-fully { border-color: #16a34a; color: #15803d; font-weight: 700; }
+.vp-backend-badge.st-over { border-color: #d97706; color: #b45309; font-weight: 700; }
+.vp-backend-badge.st-conflict { border-color: #dc2626; color: #b91c1c; background: rgba(220, 38, 38, 0.1); font-weight: 700; }
+.tool-btn.compact {
+  min-width: 34px;
+  padding: 3px 5px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.dag-badge.under { background: rgba(37, 99, 235, 0.14); color: #1d4ed8; }
+.dag-badge.fully { background: rgba(22, 163, 74, 0.14); color: #15803d; }
+.dag-badge.over { background: rgba(217, 119, 6, 0.16); color: #b45309; }
+.dag-badge.conflict { background: rgba(220, 38, 38, 0.16); color: #b91c1c; }
 
 .vp-pick-toast {
   position: absolute;

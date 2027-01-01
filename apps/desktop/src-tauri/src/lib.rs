@@ -652,6 +652,13 @@ fn solve_sketch_demo(mode: String) -> Result<serde_json::Value, String> {
     }))
 }
 
+#[tauri::command]
+fn solve_sketch_payload(
+    mut sketch: dc_doc::SketchData,
+) -> Result<dc_doc::SketchSolveReport, String> {
+    sketch.solve_and_update().map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut inner = CoreInner {
@@ -697,6 +704,7 @@ pub fn run() {
             get_scene_mesh_binary,
             pick_3d_ray,
             solve_sketch_demo,
+            solve_sketch_payload,
         ])
         .run(tauri::generate_context!())
     {
