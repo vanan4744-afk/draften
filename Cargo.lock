@@ -169,6 +169,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "dc-render"
+version = "0.1.0"
+dependencies = [
+ "dc-doc",
+ "dc-math",
+ "serde",
+]
+
+[[package]]
+name = "dc-server"
+version = "0.1.0"
+dependencies = [
+ "dc-cmd",
+ "dc-doc",
+ "dc-io",
+ "dc-math",
+ "dc-render",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "derive_arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

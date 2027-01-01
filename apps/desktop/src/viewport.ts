@@ -1,0 +1,791 @@
+import type {
+  DisplayUnit,
+  RenderScene,
+  ThemeTokens,
+  ToolId,
+  ViewPreset,
+} from './types';
+import { formatMm } from './types';
+
+export interface ViewportCallbacks {
+  onCommitLine: (x1: number, y1: number, x2: number, y2: number) => void;
+  onCommitCircle: (cx: number, cy: number, radiusMm: number) => void;
+  onClickEntity: (entityId: string | null) => void;
+  onCursorMove: (wx: number, wy: number, wz: number) => void;
+  onViewChange: (preset: ViewPreset) => void;
+}
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface Basis {
+  right: Vec3;
+  up: Vec3;
+  forward: Vec3;
+}
+
+/** Z-up camera bases matching Rust `dc_render::ViewPreset::basis`. */
+function getBasis(preset: ViewPreset): Basis {
+  const s2 = Math.SQRT1_2;
+  const s3 = 1 / Math.sqrt(3);
+  const s6 = 1 / Math.sqrt(6);
+  switch (preset) {
+    case 'top':
+      return {
+        right: { x: 1, y: 0, z: 0 },
+        up: { x: 0, y: 1, z: 0 },
+        forward: { x: 0, y: 0, z: 1 },
+      };
+    case 'front':
+      return {
+        right: { x: 1, y: 0, z: 0 },
+        up: { x: 0, y: 0, z: 1 },
+        forward: { x: 0, y: -1, z: 0 },
+      };
+    case 'right':
+      return {
+        right: { x: 0, y: 1, z: 0 },
+        up: { x: 0, y: 0, z: 1 },
+        forward: { x: 1, y: 0, z: 0 },
+      };
+    case 'iso':
+    default:
+      return {
+        right: { x: s2, y: s2, z: 0 },
+        up: { x: -s6, y: s6, z: 2 * s6 },
+        forward: { x: s3, y: -s3, z: s3 },
+      };
+  }
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+interface FaceHitRegion {
+  preset: ViewPreset;
+  points: Array<[number, number]>;
+}
+
+/**
+ * Interactive high-DPI Drafting Viewport rendering exact origin-relative `f32`
+ * vertex segments emitted by Rust `dc-render`, complete with isometric/ortho grid,
+ * clickable ViewCube (`TOP`/`FRONT`/`RIGHT`), and live Z-up coordinate triad.
+ */
+export class DraftingViewport {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly callbacks: ViewportCallbacks;
+
+  private scene: RenderScene | null = null;
+  private tokens: ThemeTokens;
+  private displayUnit: DisplayUnit = 'mm';
+  private viewPreset: ViewPreset = 'iso';
+  private showGrid = true;
+  private snapEnabled = true;
+  private readonly snapStepMm = 10;
+  private tool: ToolId = 'select';
+  private selectedEntityId: string | null = null;
+  private previewActive = false;
+
+  // Camera state (in pixels per mm & screen pan offset)
+  private zoom = 2.6;
+  private panX = 0;
+  private panY = 0;
+
+  // Interaction state
+  private width = 800;
+  private height = 500;
+  private dpr = 1;
+  private pointerDown = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private isPanning = false;
+  private anchorWorld: { x: number; y: number } | null = null;
+  private hoverWorld: { x: number; y: number } = { x: 0, y: 0 };
+  private hoveredCubeFace: ViewPreset | null = null;
+  private cubeRegions: FaceHitRegion[] = [];
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist = 0;
+  private rafPending = false;
+  private resizeObserver: ResizeObserver;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    tokens: ThemeTokens,
+    callbacks: ViewportCallbacks,
+  ) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas context unavailable');
+    this.ctx = ctx;
+    this.tokens = tokens;
+    this.callbacks = callbacks;
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(this.canvas);
+    this.bindEvents();
+    this.resize();
+  }
+
+  public destroy(): void {
+    this.resizeObserver.disconnect();
+  }
+
+  public setScene(scene: RenderScene): void {
+    this.scene = scene;
+    this.scheduleRender();
+  }
+
+  public setTheme(tokens: ThemeTokens): void {
+    this.tokens = tokens;
+    this.scheduleRender();
+  }
+
+  public setDisplayUnit(unit: DisplayUnit): void {
+    this.displayUnit = unit;
+    this.scheduleRender();
+  }
+
+  public setTool(tool: ToolId): void {
+    this.tool = tool;
+    this.anchorWorld = null;
+    this.canvas.style.cursor =
+      tool === 'line' || tool === 'circle'
+        ? 'crosshair'
+        : tool === 'delete'
+          ? 'not-allowed'
+          : 'grab';
+    this.scheduleRender();
+  }
+
+  public setViewPreset(preset: ViewPreset): void {
+    this.viewPreset = preset;
+    this.anchorWorld = null;
+    this.scheduleRender();
+  }
+
+  public getViewPreset(): ViewPreset {
+    return this.viewPreset;
+  }
+
+  public setShowGrid(show: boolean): void {
+    this.showGrid = show;
+    this.scheduleRender();
+  }
+
+  public setSnapEnabled(snap: boolean): void {
+    this.snapEnabled = snap;
+    this.scheduleRender();
+  }
+
+  public setSelectedEntity(id: string | null): void {
+    this.selectedEntityId = id;
+    this.scheduleRender();
+  }
+
+  public setPreviewActive(active: boolean): void {
+    this.previewActive = active;
+    this.scheduleRender();
+  }
+
+  public fitView(): void {
+    this.panX = 0;
+    this.panY = 20;
+    this.zoom = 2.6;
+    this.scheduleRender();
+  }
+
+  public resize(): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.width = Math.max(200, Math.floor(rect.width));
+    this.height = Math.max(180, Math.floor(rect.height));
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.floor(this.width * this.dpr);
+    this.canvas.height = Math.floor(this.height * this.dpr);
+    this.scheduleRender();
+  }
+
+  private scheduleRender(): void {
+    if (this.rafPending) return;
+    this.rafPending = true;
+    requestAnimationFrame(() => {
+      this.rafPending = false;
+      this.render();
+    });
+  }
+
+  private project(wx: number, wy: number, wz: number): [number, number] {
+    const b = getBasis(this.viewPreset);
+    const p: Vec3 = { x: wx, y: wy, z: wz };
+    const sx = this.width * 0.5 + this.panX + dot(p, b.right) * this.zoom;
+    const sy = this.height * 0.52 + this.panY - dot(p, b.up) * this.zoom;
+    return [sx, sy];
+  }
+
+  /** Intersect screen ray with working plane (Z=0 for iso/top, Y=0 for front, X=0 for right). */
+  private unprojectToPlane(sx: number, sy: number): { x: number; y: number } {
+    const b = getBasis(this.viewPreset);
+    const u = (sx - (this.width * 0.5 + this.panX)) / this.zoom;
+    const v = -(sy - (this.height * 0.52 + this.panY)) / this.zoom;
+
+    let x = 0;
+    let y = 0;
+    if (this.viewPreset === 'iso') {
+      // Solve u = r.x*x + r.y*y, v = u.x*x + u.y*y for Z=0 plane
+      const det = b.right.x * b.up.y - b.right.y * b.up.x;
+      if (Math.abs(det) > 1e-9) {
+        x = (u * b.up.y - b.right.y * v) / det;
+        y = (b.right.x * v - u * b.up.x) / det;
+      }
+    } else {
+      x = u;
+      y = v;
+    }
+
+    if (this.snapEnabled) {
+      x = Math.round(x / this.snapStepMm) * this.snapStepMm;
+      y = Math.round(y / this.snapStepMm) * this.snapStepMm;
+    }
+    return { x, y };
+  }
+
+  private render(): void {
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // 1. Clean drafting-paper background (token-driven)
+    ctx.fillStyle = this.tokens.canvas;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // 2. Crisp isometric or orthographic grid
+    if (this.showGrid) {
+      this.drawGrid(ctx);
+    }
+
+    // 3. Subtle origin axes on the drafting plane
+    this.drawPlaneAxes(ctx);
+
+    // 4. Rust-extracted origin-relative geometry (`RenderScene`)
+    this.drawSceneGeometry(ctx);
+
+    // 5. Rubber-band live preview while drawing Line/Circle
+    this.drawActivePreview(ctx);
+
+    // 6. Top-right clickable ViewCube
+    this.drawViewCube(ctx);
+
+    // 7. Bottom-left Z-up Coordinate Triad
+    this.drawTriad(ctx);
+  }
+
+  private drawGrid(ctx: CanvasRenderingContext2D): void {
+    const minorStep = 10;
+    const majorEvery = 5;
+    const extent = 200;
+
+    // Minor lines
+    ctx.beginPath();
+    ctx.strokeStyle = this.tokens.gridMinor;
+    ctx.lineWidth = 0.85;
+    for (let i = -extent; i <= extent; i += minorStep) {
+      if (i % (minorStep * majorEvery) === 0) continue;
+      const [x1, y1] = this.project(i, -extent, 0);
+      const [x2, y2] = this.project(i, extent, 0);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+
+      const [x3, y3] = this.project(-extent, i, 0);
+      const [x4, y4] = this.project(extent, i, 0);
+      ctx.moveTo(x3, y3);
+      ctx.lineTo(x4, y4);
+    }
+    ctx.stroke();
+
+    // Major lines
+    ctx.beginPath();
+    ctx.strokeStyle = this.tokens.gridMajor;
+    ctx.lineWidth = 1.1;
+    for (let i = -extent; i <= extent; i += minorStep * majorEvery) {
+      const [x1, y1] = this.project(i, -extent, 0);
+      const [x2, y2] = this.project(i, extent, 0);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+
+      const [x3, y3] = this.project(-extent, i, 0);
+      const [x4, y4] = this.project(extent, i, 0);
+      ctx.moveTo(x3, y3);
+      ctx.lineTo(x4, y4);
+    }
+    ctx.stroke();
+  }
+
+  private drawPlaneAxes(ctx: CanvasRenderingContext2D): void {
+    const [ox, oy] = this.project(0, 0, 0);
+    const [xx, xy] = this.project(40, 0, 0);
+    const [yx, yy] = this.project(0, 40, 0);
+
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(84, 106, 123, 0.45)';
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(xx, xy);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(139, 90, 90, 0.45)';
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(yx, yy);
+    ctx.stroke();
+  }
+
+  private drawSceneGeometry(ctx: CanvasRenderingContext2D): void {
+    if (!this.scene) return;
+    const isCanvasDark = this.isDark(this.tokens.canvas);
+    const defaultStroke = isCanvasDark ? '#E8ECF1' : '#1C1C1E';
+
+    for (const seg of this.scene.segments) {
+      const isSelected = seg.entity_id === this.selectedEntityId;
+      const [x1, y1] = this.project(seg.start_gpu[0], seg.start_gpu[1], seg.start_gpu[2]);
+      const [x2, y2] = this.project(seg.end_gpu[0], seg.end_gpu[1], seg.end_gpu[2]);
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      if (isSelected) {
+        ctx.strokeStyle = this.tokens.highlight;
+        ctx.lineWidth = 2.8;
+      } else if (this.previewActive) {
+        ctx.strokeStyle = this.tokens.highlight;
+        ctx.lineWidth = 1.8;
+      } else {
+        ctx.strokeStyle = defaultStroke;
+        ctx.lineWidth = Math.max(1.4, seg.lineweight_mm * 5.2);
+      }
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+  }
+
+  private drawActivePreview(ctx: CanvasRenderingContext2D): void {
+    if ((this.tool !== 'line' && this.tool !== 'circle') || !this.anchorWorld) {
+      // Show snap reticle when drawing
+      if (this.tool === 'line' || this.tool === 'circle') {
+        const [hx, hy] = this.project(this.hoverWorld.x, this.hoverWorld.y, 0);
+        ctx.beginPath();
+        ctx.strokeStyle = this.tokens.highlight;
+        ctx.lineWidth = 1.25;
+        ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      return;
+    }
+
+    const a = this.anchorWorld;
+    const b = this.hoverWorld;
+    ctx.save();
+    ctx.strokeStyle = this.tokens.highlight;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([6, 4]);
+
+    let labelText = '';
+    const [bx, by] = this.project(b.x, b.y, 0);
+    if (this.tool === 'line') {
+      const [ax, ay] = this.project(a.x, a.y, 0);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      labelText = `L = ${formatMm(len, this.displayUnit, 2)}`;
+    } else if (this.tool === 'circle') {
+      const radius = Math.hypot(b.x - a.x, b.y - a.y);
+      const segs = 48;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const ang = (i * Math.PI * 2) / segs;
+        const [px, py] = this.project(
+          a.x + Math.cos(ang) * radius,
+          a.y + Math.sin(ang) * radius,
+          0,
+        );
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      labelText = `R = ${formatMm(radius, this.displayUnit, 2)}`;
+    }
+    ctx.restore();
+
+    if (labelText) {
+      ctx.save();
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+      const padX = 7;
+      const w = ctx.measureText(labelText).width + padX * 2;
+      ctx.fillStyle = this.tokens.highlight;
+      ctx.beginPath();
+      ctx.roundRect(bx + 12, by - 26, w, 20, 4);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(labelText, bx + 12 + padX, by - 12);
+      ctx.restore();
+    }
+  }
+
+  /** Original crisp isometric ViewCube in top-right corner (`TOP`, `FRONT`, `RIGHT`). */
+  private drawViewCube(ctx: CanvasRenderingContext2D): void {
+    const cx = this.width - 74;
+    const cy = 66;
+    const r = 40;
+    const dx = r * 0.866;
+    const dy = r * 0.5;
+
+    const topPts: Array<[number, number]> = [
+      [cx, cy - r],
+      [cx + dx, cy - dy],
+      [cx, cy],
+      [cx - dx, cy - dy],
+    ];
+    const frontPts: Array<[number, number]> = [
+      [cx - dx, cy - dy],
+      [cx, cy],
+      [cx, cy + r],
+      [cx - dx, cy + dy],
+    ];
+    const rightPts: Array<[number, number]> = [
+      [cx, cy],
+      [cx + dx, cy - dy],
+      [cx + dx, cy + dy],
+      [cx, cy + r],
+    ];
+
+    this.cubeRegions = [
+      { preset: 'top', points: topPts },
+      { preset: 'front', points: frontPts },
+      { preset: 'right', points: rightPts },
+    ];
+
+    const dark = this.isDark(this.tokens.canvas);
+    ctx.save();
+    // Soft ground shadow
+    ctx.fillStyle = dark ? 'rgba(0,0,0,0.34)' : 'rgba(60,65,75,0.12)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r + 8, dx * 0.88, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawFace = (
+      pts: Array<[number, number]>,
+      preset: ViewPreset,
+      label: string,
+      baseFill: string,
+      textMatrix: [number, number, number, number],
+    ) => {
+      const isActive = this.viewPreset === preset;
+      const isHover = this.hoveredCubeFace === preset;
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = isHover || isActive ? (dark ? '#4B647D' : '#CAD6E4') : baseFill;
+      ctx.fill();
+      ctx.strokeStyle = isActive ? this.tokens.highlight : dark ? '#6E7A89' : '#7E8A98';
+      ctx.lineWidth = isActive ? 1.8 : 1.05;
+      ctx.stroke();
+
+      const lx = pts.reduce((acc, p) => acc + p[0], 0) / pts.length;
+      const ly = pts.reduce((acc, p) => acc + p[1], 0) / pts.length;
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.transform(textMatrix[0], textMatrix[1], textMatrix[2], textMatrix[3], 0, 0);
+      ctx.fillStyle = dark ? '#ECF0F5' : '#2C3440';
+      ctx.font = '700 8.5px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    };
+
+    // Isometric affine projection for crisp, non-overlapping face typography
+    drawFace(topPts, 'top', 'TOP', dark ? '#3D4856' : '#E6ECF2', [0.866, 0.5, -0.866, 0.5]);
+    drawFace(frontPts, 'front', 'FRONT', dark ? '#323C48' : '#CFD8E2', [0.82, 0.47, 0, 0.94]);
+    drawFace(rightPts, 'right', 'RIGHT', dark ? '#2A333E' : '#BCC8D5', [0.82, -0.47, 0, 0.94]);
+
+    // Active view label below cube
+    ctx.fillStyle = dark ? '#98A4B3' : '#586472';
+    ctx.font = '700 9px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(this.viewPreset.toUpperCase(), cx, cy + r + 19);
+    ctx.restore();
+  }
+
+  /** Original bottom-left Z-up UCS Coordinate Triad. */
+  private drawTriad(ctx: CanvasRenderingContext2D): void {
+    const ox = 46;
+    const oy = this.height - 46;
+    const len = 30;
+    const b = getBasis(this.viewPreset);
+
+    const axes: Array<{ label: string; dir: Vec3; color: string }> = [
+      { label: 'X', dir: { x: 1, y: 0, z: 0 }, color: '#546A7B' },
+      { label: 'Y', dir: { x: 0, y: 1, z: 0 }, color: '#8B5A5A' },
+      { label: 'Z', dir: { x: 0, y: 0, z: 1 }, color: '#3D6E82' },
+    ];
+
+    ctx.save();
+    for (const axis of axes) {
+      const ex = ox + dot(axis.dir, b.right) * len;
+      const ey = oy - dot(axis.dir, b.up) * len;
+      if (Math.hypot(ex - ox, ey - oy) < 2) continue;
+
+      ctx.beginPath();
+      ctx.strokeStyle = axis.color;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      // Tiny arrowhead
+      const ang = Math.atan2(ey - oy, ex - ox);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - Math.cos(ang - 0.45) * 6, ey - Math.sin(ang - 0.45) * 6);
+      ctx.lineTo(ex - Math.cos(ang + 0.45) * 6, ey - Math.sin(ang + 0.45) * 6);
+      ctx.closePath();
+      ctx.fillStyle = axis.color;
+      ctx.fill();
+
+      // Axis label
+      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = this.isDark(this.tokens.canvas) ? '#DCE2E8' : '#2C3440';
+      ctx.fillText(axis.label, ox + dot(axis.dir, b.right) * (len + 12), oy - dot(axis.dir, b.up) * (len + 12));
+    }
+    ctx.restore();
+  }
+
+  private hitCube(sx: number, sy: number): ViewPreset | null {
+    for (const region of this.cubeRegions) {
+      if (this.pointInPoly(sx, sy, region.points)) {
+        return region.preset;
+      }
+    }
+    return null;
+  }
+
+  private pointInPoly(x: number, y: number, pts: Array<[number, number]>): boolean {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i];
+      const [xj, yj] = pts[j];
+      const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  private hitEntity(sx: number, sy: number): string | null {
+    if (!this.scene) return null;
+    let bestId: string | null = null;
+    let bestDist = 8.5;
+
+    for (const seg of this.scene.segments) {
+      const [x1, y1] = this.project(seg.start_gpu[0], seg.start_gpu[1], seg.start_gpu[2]);
+      const [x2, y2] = this.project(seg.end_gpu[0], seg.end_gpu[1], seg.end_gpu[2]);
+      const d = this.distToSegment(sx, sy, x1, y1, x2, y2);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = seg.entity_id;
+      }
+    }
+    return bestId;
+  }
+
+  private distToSegment(
+    px: number,
+    py: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): number {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  private isDark(hex: string): boolean {
+    const c = hex.replace('#', '');
+    if (c.length !== 6) return false;
+    const r = Number.parseInt(c.slice(0, 2), 16) / 255;
+    const g = Number.parseInt(c.slice(2, 4), 16) / 255;
+    const b = Number.parseInt(c.slice(4, 6), 16) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
+  }
+
+  private bindEvents(): void {
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      this.canvas.setPointerCapture(e.pointerId);
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      this.activePointers.set(e.pointerId, { x: sx, y: sy });
+      if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        this.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        return;
+      }
+
+      const cubeHit = this.hitCube(sx, sy);
+      if (cubeHit) {
+        const nextPreset = cubeHit === this.viewPreset ? 'iso' : cubeHit;
+        this.setViewPreset(nextPreset);
+        this.callbacks.onViewChange(nextPreset);
+        return;
+      }
+
+      // Middle/right click, Shift+click, or Select tool drag pans viewport
+      if (e.button === 1 || e.button === 2 || e.shiftKey) {
+        this.isPanning = true;
+        this.lastPointerX = sx;
+        this.lastPointerY = sy;
+        return;
+      }
+
+      const world = this.unprojectToPlane(sx, sy);
+      if (this.tool === 'line' || this.tool === 'circle') {
+        if (!this.anchorWorld) {
+          this.anchorWorld = world;
+          this.hoverWorld = world;
+          this.scheduleRender();
+        } else {
+          const a = this.anchorWorld;
+          if (this.tool === 'line') {
+            if (Math.hypot(world.x - a.x, world.y - a.y) > 1e-4) {
+              this.callbacks.onCommitLine(a.x, a.y, world.x, world.y);
+            }
+          } else {
+            const radius = Math.hypot(world.x - a.x, world.y - a.y);
+            if (radius > 1e-4) {
+              this.callbacks.onCommitCircle(a.x, a.y, radius);
+            }
+          }
+          this.anchorWorld = null;
+          this.scheduleRender();
+        }
+        return;
+      }
+
+      if (this.tool === 'delete' || this.tool === 'select') {
+        const hit = this.hitEntity(sx, sy);
+        if (hit && this.tool === 'delete') {
+          this.callbacks.onClickEntity(hit);
+          return;
+        }
+        if (this.tool === 'select') {
+          if (hit) {
+            this.selectedEntityId = hit;
+            this.callbacks.onClickEntity(hit);
+            this.scheduleRender();
+          } else {
+            this.pointerDown = true;
+            this.isPanning = true;
+            this.lastPointerX = sx;
+            this.lastPointerY = sy;
+            this.canvas.style.cursor = 'grabbing';
+          }
+        }
+      }
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      if (this.activePointers.has(e.pointerId)) {
+        this.activePointers.set(e.pointerId, { x: sx, y: sy });
+      }
+      // Touch pinch-zoom
+      if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (this.lastPinchDist > 10) {
+          this.zoom = Math.max(0.25, Math.min(25, this.zoom * (dist / this.lastPinchDist)));
+          this.scheduleRender();
+        }
+        this.lastPinchDist = dist;
+        return;
+      }
+
+      const prevHoverCube = this.hoveredCubeFace;
+      this.hoveredCubeFace = this.hitCube(sx, sy);
+      if (prevHoverCube !== this.hoveredCubeFace) {
+        this.canvas.style.cursor = this.hoveredCubeFace
+          ? 'pointer'
+          : this.tool === 'line' || this.tool === 'circle'
+            ? 'crosshair'
+            : this.tool === 'delete'
+              ? 'not-allowed'
+              : 'grab';
+        this.scheduleRender();
+      }
+
+      if (this.isPanning) {
+        this.panX += sx - this.lastPointerX;
+        this.panY += sy - this.lastPointerY;
+        this.lastPointerX = sx;
+        this.lastPointerY = sy;
+        this.scheduleRender();
+        return;
+      }
+
+      const world = this.unprojectToPlane(sx, sy);
+      this.hoverWorld = world;
+      const origin = this.scene?.origin_offset_mm ?? { x: 0, y: 0, z: 0 };
+      this.callbacks.onCursorMove(origin.x + world.x, origin.y + world.y, origin.z);
+      if (this.tool === 'line' || this.tool === 'circle') {
+        this.scheduleRender();
+      }
+    });
+
+    const endPointer = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) this.lastPinchDist = 0;
+      this.pointerDown = false;
+      this.isPanning = false;
+      if (this.tool === 'select') this.canvas.style.cursor = 'grab';
+    };
+    this.canvas.addEventListener('pointerup', endPointer);
+    this.canvas.addEventListener('pointercancel', endPointer);
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        const rect = this.canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left - this.width * 0.5 - this.panX;
+        const my = e.clientY - rect.top - this.height * 0.52 - this.panY;
+        const prevZoom = this.zoom;
+        this.zoom = Math.max(0.25, Math.min(25, this.zoom * factor));
+        const ratio = this.zoom / prevZoom;
+        this.panX -= mx * (ratio - 1);
+        this.panY -= my * (ratio - 1);
+        this.scheduleRender();
+      },
+      { passive: false },
+    );
+
+    void this.pointerDown;
+  }
+}

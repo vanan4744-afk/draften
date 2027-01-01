@@ -1,0 +1,76 @@
+/**
+ * 100% original geometric SVG icon set for Draften (`24x24` grid).
+ *
+ * Strictly obeys §8C rules:
+ * - Maximum 5 semantic colors across all tabs.
+ * - Only 2–4 primary tools per panel receive semantic accent color;
+ *   all secondary icons stay monochrome (`currentColor`).
+ * - Colors can be disabled cleanly by the user via `data-icons="mono"`.
+ */
+export type IconRole = 'mono' | 'create' | 'precision' | 'modify' | 'annotate' | 'danger';
+
+export const ICON_PATHS: Record<string, string> = {
+  select:
+    '<path d="M5 3l14 9-6.5 1.4L9.2 20 5 3z" stroke-linejoin="round"/>',
+  line:
+    '<line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>',
+  circle:
+    '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+  delete:
+    '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+  undo:
+    '<path d="M9 14L4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 0 12h-2"/>',
+  redo:
+    '<path d="M15 14l5-5-5-5"/><path d="M20 9h-9a6 6 0 0 0 0 12h2"/>',
+  search:
+    '<circle cx="10.5" cy="10.5" r="6"/><line x1="15.2" y1="15.2" x2="20" y2="20"/>',
+  grid:
+    '<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="9.3" y1="4" x2="9.3" y2="20"/><line x1="14.7" y1="4" x2="14.7" y2="20"/><line x1="4" y1="9.3" x2="20" y2="9.3"/><line x1="4" y1="14.7" x2="20" y2="14.7"/>',
+  snap:
+    '<path d="M7 4v8a5 5 0 0 0 10 0V4"/><line x1="5" y1="7" x2="9" y2="7"/><line x1="15" y1="7" x2="19" y2="7"/>',
+  fit:
+    '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8.5" y="8.5" width="7" height="7"/>',
+  cube:
+    '<polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  top:
+    '<rect x="5" y="5" width="14" height="14" rx="1"/><line x1="5" y1="9" x2="19" y2="9" stroke-width="2.4"/>',
+  front:
+    '<rect x="5" y="5" width="14" height="14" rx="1"/><line x1="5" y1="15" x2="19" y2="15" stroke-width="2.4"/>',
+  right:
+    '<rect x="5" y="5" width="14" height="14" rx="1"/><line x1="15" y1="5" x2="15" y2="19" stroke-width="2.4"/>',
+  fileNew:
+    '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>',
+  save:
+    '<path d="M5 4h11l3 3v13H5z"/><rect x="8" y="4" width="6" height="5"/><rect x="8" y="13" width="8" height="7"/>',
+  open:
+    '<path d="M3 7h6l2 2h10v10H3z"/><path d="M3 10h18"/>',
+  migrate:
+    '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15"/><path d="M4 20v-5h5"/>',
+  preview:
+    '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/>',
+  check:
+    '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  close:
+    '<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',
+  extrude:
+    '<rect x="5" y="13" width="14" height="6"/><path d="M5 13l3-7h8l3 7"/><path d="M12 10V4M9.5 6.5L12 4l2.5 2.5"/>',
+  sketch3d:
+    '<path d="M5 16l6-10 8 4-6 10z"/><circle cx="5" cy="16" r="1.5"/><circle cx="11" cy="6" r="1.5"/><circle cx="19" cy="10" r="1.5"/>',
+  settings:
+    '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+  palette:
+    '<path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h4a5 5 0 0 0 0-9z"/><circle cx="8" cy="10" r="1" fill="currentColor"/><circle cx="11" cy="7.5" r="1" fill="currentColor"/><circle cx="15" cy="8.5" r="1" fill="currentColor"/>',
+  help:
+    '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.7 2.4c-.9.4-1.2 1-1.2 2"/><circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none"/>',
+  layers:
+    '<polygon points="12,4 21,8.5 12,13 3,8.5"/><path d="M3 12.5L12 17l9-4.5M3 16.5L12 21l9-4.5"/>',
+  ruler:
+    '<rect x="3" y="8" width="18" height="8" rx="1"/><line x1="7" y1="8" x2="7" y2="11.5"/><line x1="11" y1="8" x2="11" y2="13"/><line x1="15" y1="8" x2="15" y2="11.5"/>',
+  spark:
+    '<path d="M12 3l1.9 5.5L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.5z"/>',
+};
+
+export function renderIcon(name: keyof typeof ICON_PATHS, role: IconRole = 'mono', size = 20): string {
+  const path = ICON_PATHS[name] ?? '';
+  return `<svg class="dc-icon dc-icon-${role}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}

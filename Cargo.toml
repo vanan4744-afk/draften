@@ -5,6 +5,8 @@ members = [
     "crates/dc-doc",
     "crates/dc-cmd",
     "crates/dc-io",
+    "crates/dc-render",
+    "crates/dc-server",
 ]
 
 [workspace.package]

@@ -1,0 +1,18 @@
+[package]
+name = "dc-server"
+description = "Lightweight local HTTP/JSON bridge exposing Draften's real Rust CommandBus to the Stage 1B UI shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dc-math.workspace = true
+dc-doc.workspace = true
+dc-cmd = { path = "../dc-cmd" }
+dc-io = { path = "../dc-io" }
+dc-render = { path = "../dc-render" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

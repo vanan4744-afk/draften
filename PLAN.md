@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 1A selesai & teruji lokal (Linux) — Menunggu persetujuan pengguna untuk masuk Tahap 1B.**  
+> Status: **Tahap 1B selesai & teruji lokal (Linux + Chromium Playwright) — Menunggu persetujuan pengguna untuk masuk Tahap 1C.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
 
@@ -299,4 +299,31 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
   - Hanya diuji di **Linux** (belum Windows/macOS/Android fisik).
   - Belum ada UI shell Tauri v2 / renderer `wgpu` (dijadwalkan di **Tahap 1B**).
   - Workflow `.github/workflows/ci.yml` belum berjalan di remote GitHub karena repositori belum di-commit/push.
+
+### Tahap 1B — 2027-01-01
+- **Keputusan arsitektur:**
+  - Menambahkan crate `dc-render` (ekstraksi segmen garis/lingkaran `f64 -> FloatingOrigin RTE f32` + basis ViewPreset `Iso/Top/Front/Right`) dan `dc-server` (bridge HTTP/JSON lokal murni `std::net` tanpa dependensi eksternal baru) sehingga seluruh aksi UI benar-benar melewati `CommandBus::execute` Rust.
+  - UI shell `apps/desktop` dibangun dengan **Vite 6 + TypeScript + Vanilla CSS** (0 framework besar, bundle produksi 70 KB JS + 13 KB CSS) agar mudah di-embed ke Tauri v2 pada Tahap 1C.
+  - Ikon SVG 100% orisinal (`src/icons.ts`) dengan maks 5 warna semantik (hanya 2–4 tool utama per panel yang berwarna) dan dapat dimatikan ke monokrom.
+  - Modal Pengaturan & Panduan menggunakan elemen `<dialog>` native (`showModal()`, `overscroll-behavior: contain`) serta `color-scheme` + 6 token warna terpisah (`ribbon`, `canvas`, `gridMajor`, `panel`, `text`, `highlight`) dengan ekspor & impor JSON tervalidasi.
+  - Tab `AI` hanya menampilkan pesan jujur *"Hubungkan AI untuk memakai fitur ini"*; tool Tahap 3 (`Ekstrusi`, `Sketsa 3D`) dinonaktifkan jujur dengan badge `Tahap 3`.
+- **Perbaikan bug yang ditemukan saat uji UI nyata:**
+  - Menambahkan inline SVG favicon (`404 favicon.ico` hilang).
+  - Menambahkan `[hidden] { display: none !important; }` agar banner pratinjau kosong tidak muncul sebagai pil biru di sudut viewport.
+  - Memperbesar ViewCube (`r=40`) + proyeksi teks isometrik agar label `TOP`/`FRONT`/`RIGHT` tidak bertumpuk.
+  - Menambahkan keyword pencarian dwibahasa ID/EN (`top`/`atas`, `line`/`garis`, dll.), validasi impor JSON tema, dan perbaikan grid topbar responsif `390px` (`MOBILE_OVERFLOW: False`).
+  - Memperbaiki handling error non-JSON di `src/api.ts`.
+- **Bukti uji:**
+  - `cargo fmt --all -- --check` — lolos.
+  - `cargo clippy --workspace --all-targets -- -D warnings` — **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets` — **19 passed, 0 failed** (`dc-math`: 4, `dc-doc`: 2, `dc-cmd`: 4, `dc-io`: 5+1, `dc-render`: 2, `dc-server`: 1).
+  - `npm run build` (`tsc --noEmit && vite build`) — lolos (471–540 ms).
+  - Playwright E2E Chromium (`1280×720` & `390×844`) — **ALL_STAGE_1B_E2E_PASSED**, `console_errors: []`, `page_errors: []`, `failed_requests: []`, `MOBILE_OVERFLOW: False`.
+  - Screenshot nyata: `stage1b_light_full.png`, `stage1b_simple_2d.png`, `stage1b_dark_full.png`, `stage1b_custom_mono.png`, `stage1b_settings_dialog.png`, `stage1b_ai_tab.png`, `stage1b_mobile_390.png`.
+- **Batasan tersisa (laporan jujur):**
+  - Viewport interaktif Tahap 1B merender buffer RTE `f32` dari Rust `dc-render` ke HTML5 Canvas 2D; surface **`wgpu` native** dan packaging **Tauri v2** (`webkit2gtk-4.1` belum terpasang di devbox) dijadwalkan pada **Tahap 1C**.
+  - Belum diuji di Windows, macOS, atau perangkat Android fisik (baru simulasi viewport `390×844` di Chromium Linux).
+  - Browser subagent sandbox sebelumnya memblokir `POST /api/execute` (`403`), sehingga uji mutasi penuh diverifikasi lewat Playwright lokal terhadap `dc-server` & proxy Vite nyata.
+  - Repositori belum di-push ke GitHub sehingga `.github/workflows/ci.yml` belum berjalan di remote runner.
+
 

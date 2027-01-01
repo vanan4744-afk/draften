@@ -10,28 +10,28 @@
 
 | ID | Fungsi / Kemampuan | Tahap | Status | Catatan / Lisensi / Bridge |
 |---|---|---|---|---|
-| F-001 | Struktur monorepo Rust + Tauri v2 + TypeScript + CI build/test | 1A | sebagian | Workspace Rust + `ci.yml` lokal lolos; Tauri v2/TS UI di 1B & CI remote belum di-push |
+| F-001 | Struktur monorepo Rust + Tauri v2 + TypeScript + CI build/test | 1A | sebagian | Workspace Rust (6 crate) + Vite/TS UI + `ci.yml` lokal lolos; Tauri v2 `src-tauri` di 1C & CI remote belum di-push |
 | F-002 | Kernel matematika & koordinat double precision (`f64`) | 1A | teruji | `dc-math` unit test lulus (Linux) |
-| F-003 | Floating origin / origin offset (RTE `f32` hanya untuk GPU) | 1A | teruji | Uji UTM jutaan meter lulus; integrasi GPU `wgpu` di 1B |
-| F-004 | Satuan internal tunggal (`mm`) + konversi tampilan (`mm/cm/m/in/ft`) | 1A | teruji | `dc-math::units` round-trip lulus |
+| F-003 | Floating origin / origin offset (RTE `f32` hanya untuk GPU) | 1A | teruji | Uji UTM jutaan meter lulus di `dc-math` & `dc-render` |
+| F-004 | Satuan internal tunggal (`mm`) + konversi tampilan (`mm/cm/m/in/ft`) | 1A | teruji | `dc-math::units` & switch UI `mm↔cm` lulus |
 | F-005 | Konfigurasi toleransi geometri terpusat & terdokumentasi | 1A | teruji | `crates/dc-math/src/tolerance.rs` |
 | F-006 | Definisi kertas A4–A0 & proyeksi sudut 1 (ISO/SNI) / sudut 3 (ANSI) | 1A | teruji | `dc-doc::drafting` lulus |
-| F-007 | Unified Command Bus (satu jalur mutasi semua sumber) | 1A | teruji | `dc-cmd::bus` lulus |
-| F-008 | Undo/Redo berbasis transaksi (dibatasi ruang penyimpanan) | 1A | teruji | Uji 1.200 langkah & grouped transaction lulus |
-| F-009 | Mode transaksi Pratinjau → Terima / Batal | 1A | teruji | Accept & cancel terisolasi di `dc-cmd` lulus |
+| F-007 | Unified Command Bus (satu jalur mutasi semua sumber) | 1A | teruji | `dc-cmd::bus` + `dc-server` API lulus |
+| F-008 | Undo/Redo berbasis transaksi (dibatasi ruang penyimpanan) | 1A | teruji | Uji 1.200 langkah, grouped tx & tombol UI lulus |
+| F-009 | Mode transaksi Pratinjau → Terima / Batal | 1A | teruji | Unit test + uji UI Preview Cancel lulus |
 | F-010 | Rekaman & pemutaran macro berbasis Command Bus | 1A | teruji | Record, JSON round-trip & replay 1 undo lulus |
-| F-011 | Format native `.dcore` berversi + migrasi otomatis + fixture uji | 1A | teruji | `sample_v0.dcore` & `sample_v1.dcore`, migrasi `v0→v1`, guard versi baru |
-| F-012 | Atomic save (temp + fsync + checksum + rename), backup, & autosave/recovery | 1A | teruji | `.bak`, checksum SHA-256, & recovery lulus |
-| F-013 | Jendela utama default sesuai suasana gambar referensi (clean-room) | 1B | belum | Header gelap, kanvas krem, ribbon |
-| F-014 | Mode UI ganda: **Sederhana** (2D ringan) & **Lengkap** (profesional) | 1B | belum | File `.dcore` sama |
-| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | belum | Simpan/muat preset JSON |
-| F-016 | Ikon orisinal berwarna selektif (2–4 per panel, maks 5 warna semantik) | 1B | belum | Bisa diubah/dimatikan |
-| F-017 | Pencarian perintah (Search Command), command line, & shortcut kustom | 1B | belum | Di top bar & bottom dock |
-| F-018 | Bahasa Indonesia & English (i18n JSON) | 1B | belum | Bisa diganti runtime |
-| F-019 | ViewCube (TOP/FRONT/RIGHT) & triad koordinat X/Y/Z di viewport `wgpu` | 1B | belum | Render GPU, bukan statis |
-| F-020 | Primitif uji alur end-to-end: garis & lingkaran via Command Bus | 1B | belum | Verifikasi pan/zoom/undo/save |
-| F-021 | Dukungan dasar sentuh & stylus (Android layout responsif) | 1B | belum | Target penuh diuji perangkat nyata |
-| F-022 | Tutorial interaktif dasar | 1B | belum | Berjalan offline |
+| F-011 | Format native `.dcore` berversi + migrasi otomatis + fixture uji | 1A | teruji | `sample_v0.dcore` & `sample_v1.dcore`, migrasi `v0→v1` lewat UI lulus |
+| F-012 | Atomic save (temp + fsync + checksum + rename), backup, & autosave/recovery | 1A | teruji | `.bak`, SHA-256, & save lewat UI lulus |
+| F-013 | Jendela utama default sesuai suasana gambar referensi (clean-room) | 1B | teruji | Verified via `stage1b_light_full.png` (header gelap, kanvas krem, ribbon) |
+| F-014 | Mode UI ganda: **Sederhana** (2D ringan) & **Lengkap** (profesional) | 1B | teruji | Verified via `stage1b_simple_2d.png` vs `stage1b_light_full.png` (`.dcore` sama) |
+| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | teruji | Preset Terang/Gelap/Kustom + ekspor/impor JSON teruji (`stage1b_dark_full.png`, `stage1b_custom_mono.png`) |
+| F-016 | Ikon orisinal berwarna selektif (2–4 per panel, maks 5 warna semantik) | 1B | teruji | SVG orisinal di `src/icons.ts`; toggle warna/monokrom teruji |
+| F-017 | Pencarian perintah (Search Command), command line, & shortcut kustom | 1B | teruji | Pencarian dwibahasa ID/EN (`Ctrl+K`), command line, & shortcut `localStorage` |
+| F-018 | Bahasa Indonesia & English (i18n JSON) | 1B | teruji | Switch runtime ID↔EN lolos di Playwright |
+| F-019 | ViewCube (TOP/FRONT/RIGHT) & triad koordinat X/Y/Z di viewport `wgpu` | 1B | sebagian | ViewCube klikabel & triad dinamis di Canvas 2D memakai buffer RTE `f32` Rust `dc-render`; surface `wgpu` native di Tahap 1C |
+| F-020 | Primitif uji alur end-to-end: garis & lingkaran via Command Bus | 1B | teruji | Line/Circle + Undo/Redo + Unit + Preview + Save/Load `.dcore` lolos E2E |
+| F-021 | Dukungan dasar sentuh & stylus (Android layout responsif) | 1B | sebagian | Pointer Events pinch/pan + layout 390px `MOBILE_OVERFLOW: False` teruji; perangkat Android fisik belum diuji |
+| F-022 | Tutorial interaktif dasar | 1B | teruji | Dialog panduan 4 langkah offline lolos |
 | F-023 | Installer awal Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), Android (`.apk`) | 1C | belum | Unsigned desktop bila tanpa sertifikat; APK wajib keystore |
 | F-024 | Prompt installer ("Pasang atau tidak?"), shortcut, & uninstall standar OS | 1C | belum | Mengikuti konvensi tiap OS |
 | F-025 | Workflow `.github/workflows/release.yml` (gate tes, draft release, SHA-256, pinned actions) | 1C | belum | Repo `PUBLIC` terverifikasi |
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (akhir Tahap 1A): **11 / 136 fitur** berstatus `teruji`, **1 / 136** `sebagian` (`F-001`), **124 / 136** `belum` — menunggu persetujuan masuk **Tahap 1B**.*
+*Ringkasan progres saat ini (akhir Tahap 1B): **19 / 136 fitur** berstatus `teruji`, **3 / 136** `sebagian` (`F-001`, `F-019`, `F-021`), **114 / 136** `belum` — menunggu persetujuan masuk **Tahap 1C**.*

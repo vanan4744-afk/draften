@@ -1,0 +1,14 @@
+[package]
+name = "dc-render"
+description = "Origin-relative GPU vertex extraction (f64 -> RTE f32) and camera view helpers for Draften"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dc-math.workspace = true
+dc-doc.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
