@@ -54,8 +54,9 @@ jobs:
     name: Build Desktop (${{ matrix.label }})
     needs: verify-gate
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -66,7 +67,7 @@ jobs:
             label: windows-x64
             target: x86_64-pc-windows-msvc
             args: ''
-          - os: macos-latest
+          - os: macos-15-intel
             label: macos-arm64
             target: aarch64-apple-darwin
             args: '--target aarch64-apple-darwin'
