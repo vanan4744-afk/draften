@@ -65,6 +65,7 @@ export interface Translations {
     right: string;
     newDoc: string;
     save: string;
+    openDoc: string;
     loadV0: string;
     loadV1: string;
     previewDemo: string;
@@ -108,6 +109,11 @@ export interface Translations {
   colorRibbon: string;
   colorCanvas: string;
   colorGrid: string;
+  colorGridMinor: string;
+  colorGridMajor: string;
+  colorAxisX: string;
+  colorAxisY: string;
+  colorAxisZ: string;
   colorPanel: string;
   colorText: string;
   colorHighlight: string;
@@ -204,6 +210,7 @@ export const I18N: Record<Locale, Translations> = {
       right: 'Kanan',
       newDoc: 'Baru',
       save: 'Simpan .drf',
+      openDoc: 'Buka .drf',
       loadV0: 'Uji Migrasi v0',
       loadV1: 'Buka Fixture v1',
       previewDemo: 'Uji Pratinjau',
@@ -248,6 +255,11 @@ export const I18N: Record<Locale, Translations> = {
     colorRibbon: 'Ribbon',
     colorCanvas: 'Area Grafik',
     colorGrid: 'Grid',
+    colorGridMinor: 'Grid Minor',
+    colorGridMajor: 'Grid Major',
+    colorAxisX: 'Sumbu X',
+    colorAxisY: 'Sumbu Y',
+    colorAxisZ: 'Sumbu Z',
     colorPanel: 'Panel & Bingkai',
     colorText: 'Teks',
     colorHighlight: 'Highlight / Aksen',
@@ -359,6 +371,7 @@ export const I18N: Record<Locale, Translations> = {
       right: 'Right',
       newDoc: 'New',
       save: 'Save .drf',
+      openDoc: 'Open .drf',
       loadV0: 'Test v0 Migrate',
       loadV1: 'Open v1 Fixture',
       previewDemo: 'Start Preview',
@@ -403,6 +416,11 @@ export const I18N: Record<Locale, Translations> = {
     colorRibbon: 'Ribbon',
     colorCanvas: 'Graphics Area',
     colorGrid: 'Grid',
+    colorGridMinor: 'Grid Minor',
+    colorGridMajor: 'Grid Major',
+    colorAxisX: 'X Axis',
+    colorAxisY: 'Y Axis',
+    colorAxisZ: 'Z Axis',
     colorPanel: 'Panels & Frame',
     colorText: 'Text',
     colorHighlight: 'Highlight / Accent',

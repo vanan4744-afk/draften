@@ -570,68 +570,270 @@ export class DraftingViewport {
     return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a / 255})`;
   }
 
+  private chooseAdaptiveGridStep(): { minorStep: number; majorEvery: number } {
+    // Target ~18–45 CSS px between minor lines so grid stays clean at every zoom.
+    const targetMinorMm = 26 / Math.max(1e-4, this.zoom);
+    const exp = Math.floor(Math.log10(targetMinorMm));
+    const base = Math.pow(10, exp);
+    const frac = targetMinorMm / base;
+    let minorStep = base;
+    let majorEvery = 5;
+    if (frac <= 1.4) {
+      minorStep = base;
+      majorEvery = 5;
+    } else if (frac <= 3.0) {
+      minorStep = 2 * base;
+      majorEvery = 5;
+    } else if (frac <= 7.0) {
+      minorStep = 5 * base;
+      majorEvery = 10;
+    } else {
+      minorStep = 10 * base;
+      majorEvery = 5;
+    }
+    return { minorStep, majorEvery };
+  }
+
+  private getVisiblePlaneBounds(minorStep: number): {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  } {
+    const corners = [
+      this.unprojectPlane(0, 0),
+      this.unprojectPlane(this.width, 0),
+      this.unprojectPlane(0, this.height),
+      this.unprojectPlane(this.width, this.height),
+    ];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of corners) {
+      if (Number.isFinite(c.x) && Number.isFinite(c.y)) {
+        minX = Math.min(minX, c.x);
+        maxX = Math.max(maxX, c.x);
+        minY = Math.min(minY, c.y);
+        maxY = Math.max(maxY, c.y);
+      }
+    }
+    if (!Number.isFinite(minX)) {
+      return { minX: -200, maxX: 200, minY: -200, maxY: 200 };
+    }
+    // Clamp span in extreme iso grazing angles while keeping wide coverage
+    const maxCells = 80;
+    const halfSpan = minorStep * maxCells;
+    return {
+      minX: Math.max(minX - minorStep, -halfSpan),
+      maxX: Math.min(maxX + minorStep, halfSpan),
+      minY: Math.max(minY - minorStep, -halfSpan),
+      maxY: Math.min(maxY + minorStep, halfSpan),
+    };
+  }
+
+  private unprojectPlane(sx: number, sy: number): { x: number; y: number } {
+    const u = (sx - (this.width * 0.5 + this.panX)) / Math.max(1e-4, this.zoom);
+    const v = -(sy - (this.height * 0.5 + this.panY)) / Math.max(1e-4, this.zoom);
+    const b = getBasis(this.viewPreset);
+    if (this.viewPreset === 'iso') {
+      const det = b.right.x * b.up.y - b.right.y * b.up.x;
+      if (Math.abs(det) > 1e-8) {
+        return {
+          x: (u * b.up.y - b.right.y * v) / det,
+          y: (b.right.x * v - u * b.up.x) / det,
+        };
+      }
+    }
+    return { x: u, y: v };
+  }
+
+  private snapCrisp(v: number): number {
+    return Math.round(v) + 0.5;
+  }
+
   private drawGrid(ctx: CanvasRenderingContext2D): void {
-    const minorStep = 10;
-    const majorEvery = 5;
-    const extent = 200;
+    const { minorStep, majorEvery } = this.chooseAdaptiveGridStep();
+    const majorStep = minorStep * majorEvery;
+    const isIso = this.viewPreset === 'iso';
 
-    // Minor lines (ultra-fine drafting paper feel)
+    // In iso mode, keep a balanced square drafting grid centered around the visible area
+    // with smooth radial edge fade so lines dissolve elegantly into the canvas.
+    let minX: number;
+    let maxX: number;
+    let minY: number;
+    let maxY: number;
+    if (isIso) {
+      const isoExtent = majorStep * 6;
+      minX = -isoExtent;
+      maxX = isoExtent;
+      minY = -isoExtent;
+      maxY = isoExtent;
+    } else {
+      const bounds = this.getVisiblePlaneBounds(minorStep);
+      minX = Math.floor(bounds.minX / minorStep) * minorStep;
+      maxX = Math.ceil(bounds.maxX / minorStep) * minorStep;
+      minY = Math.floor(bounds.minY / minorStep) * minorStep;
+      maxY = Math.ceil(bounds.maxY / minorStep) * minorStep;
+    }
+
+    const dark = this.isDark(this.tokens.canvas);
+    const ortho = !isIso;
+
     ctx.save();
-    ctx.beginPath();
-    ctx.strokeStyle = this.tokens.gridMinor;
-    ctx.globalAlpha = 0.72;
-    ctx.lineWidth = 0.65;
-    for (let i = -extent; i <= extent; i += minorStep) {
-      if (i % (minorStep * majorEvery) === 0) continue;
-      const [x1, y1] = this.project(i, -extent, 0);
-      const [x2, y2] = this.project(i, extent, 0);
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
+    const drawPass = (isMajor: boolean) => {
+      ctx.beginPath();
+      ctx.strokeStyle = isMajor ? this.tokens.gridMajor : this.tokens.gridMinor;
+      ctx.globalAlpha = isMajor ? (dark ? 0.92 : 0.95) : dark ? 0.72 : 0.85;
+      ctx.lineWidth = isMajor ? 1 : 0.75;
 
-      const [x3, y3] = this.project(-extent, i, 0);
-      const [x4, y4] = this.project(extent, i, 0);
-      ctx.moveTo(x3, y3);
-      ctx.lineTo(x4, y4);
+      const step = isMajor ? majorStep : minorStep;
+      const startX = Math.floor(minX / step) * step;
+      const startY = Math.floor(minY / step) * step;
+
+      for (let x = startX; x <= maxX + step * 0.1; x += step) {
+        const idx = Math.round(x / minorStep);
+        if (idx === 0) continue; // Origin axis drawn by drawPlaneAxes
+        if (!isMajor && idx % majorEvery === 0) continue;
+        const [sx1, sy1] = this.project(x, minY, 0);
+        const [sx2, sy2] = this.project(x, maxY, 0);
+        if (ortho) {
+          const cx = this.snapCrisp(sx1);
+          ctx.moveTo(cx, Math.round(sy1));
+          ctx.lineTo(cx, Math.round(sy2));
+        } else {
+          ctx.moveTo(sx1, sy1);
+          ctx.lineTo(sx2, sy2);
+        }
+      }
+
+      for (let y = startY; y <= maxY + step * 0.1; y += step) {
+        const idy = Math.round(y / minorStep);
+        if (idy === 0) continue; // Origin axis drawn by drawPlaneAxes
+        if (!isMajor && idy % majorEvery === 0) continue;
+        const [sx1, sy1] = this.project(minX, y, 0);
+        const [sx2, sy2] = this.project(maxX, y, 0);
+        if (ortho) {
+          const cy = this.snapCrisp(sy1);
+          ctx.moveTo(Math.round(sx1), cy);
+          ctx.lineTo(Math.round(sx2), cy);
+        } else {
+          ctx.moveTo(sx1, sy1);
+          ctx.lineTo(sx2, sy2);
+        }
+      }
+      ctx.stroke();
+    };
+
+    // Draw minor first, then crisp major hierarchy on top
+    drawPass(false);
+    drawPass(true);
+
+    // Smooth radial edge fade for iso / 3D drafting plane
+    if (isIso) {
+      const [ox, oy] = this.project(0, 0, 0);
+      const outer = Math.max(this.width, this.height) * 0.62;
+      const inner = outer * 0.42;
+      const fade = ctx.createRadialGradient(ox, oy, inner, ox, oy, outer);
+      fade.addColorStop(0, this.hexWithAlpha(this.tokens.canvas, 0));
+      fade.addColorStop(1, this.hexWithAlpha(this.tokens.canvas, 0.92));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, 0, this.width, this.height);
     }
-    ctx.stroke();
 
-    // Major lines
-    ctx.beginPath();
-    ctx.strokeStyle = this.tokens.gridMajor;
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = 0.9;
-    for (let i = -extent; i <= extent; i += minorStep * majorEvery) {
-      const [x1, y1] = this.project(i, -extent, 0);
-      const [x2, y2] = this.project(i, extent, 0);
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-
-      const [x3, y3] = this.project(-extent, i, 0);
-      const [x4, y4] = this.project(extent, i, 0);
-      ctx.moveTo(x3, y3);
-      ctx.lineTo(x4, y4);
-    }
-    ctx.stroke();
     ctx.restore();
   }
 
-  private drawPlaneAxes(ctx: CanvasRenderingContext2D): void {
-    const [ox, oy] = this.project(0, 0, 0);
-    const [xx, xy] = this.project(40, 0, 0);
-    const [yx, yy] = this.project(0, 40, 0);
+  private hexWithAlpha(hex: string, alpha: number): string {
+    const clean = hex.trim().replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return `rgba(248, 249, 250, ${alpha})`;
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
 
+  private drawPlaneAxes(ctx: CanvasRenderingContext2D): void {
+    const { minorStep, majorEvery } = this.chooseAdaptiveGridStep();
+    const isIso = this.viewPreset === 'iso';
+    const ortho = !isIso;
+    const majorStep = minorStep * majorEvery;
+    const span = isIso ? majorStep * 6 : Math.max(this.width, this.height) / Math.max(1e-4, this.zoom);
+
+    const drawAxis = (
+      x1: number,
+      y1: number,
+      z1: number,
+      x2: number,
+      y2: number,
+      z2: number,
+      color: string,
+      alpha: number,
+    ) => {
+      const [sx1, sy1] = this.project(x1, y1, z1);
+      const [sx2, sy2] = this.project(x2, y2, z2);
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1.15;
+      if (ortho && Math.abs(sy1 - sy2) < 0.01) {
+        const y = this.snapCrisp(sy1);
+        ctx.moveTo(0, y);
+        ctx.lineTo(this.width, y);
+      } else if (ortho && Math.abs(sx1 - sx2) < 0.01) {
+        const x = this.snapCrisp(sx1);
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, this.height);
+      } else {
+        ctx.moveTo(sx1, sy1);
+        ctx.lineTo(sx2, sy2);
+      }
+      ctx.stroke();
+    };
+
+    ctx.save();
+    // Standard CAD RGB axes extending cleanly across origin (0,0)
+    const dark = this.isDark(this.tokens.canvas);
+    const axisAlpha = dark ? 0.68 : 0.62;
+    drawAxis(-span, 0, 0, span, 0, 0, this.tokens.axisX, axisAlpha);
+    if (this.viewPreset !== 'front') {
+      drawAxis(0, -span, 0, 0, span, 0, this.tokens.axisY, axisAlpha);
+    }
+    if (this.viewPreset === 'iso' || this.viewPreset === 'front' || this.viewPreset === 'right') {
+      const zSpan = this.viewPreset === 'iso' ? majorStep * 3.5 : span;
+      drawAxis(0, 0, -zSpan * (isIso ? 0.25 : 1), 0, 0, zSpan, this.tokens.axisZ, axisAlpha * (isIso ? 0.9 : 1));
+    }
+
+    // Crisp origin (0,0) marker
+    const [ox, oy] = this.project(0, 0, 0);
+    const cx = ortho ? this.snapCrisp(ox) : ox;
+    const cy = ortho ? this.snapCrisp(oy) : oy;
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = this.tokens.canvas;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = dark ? '#CBD5E1' : '#334155';
     ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(84, 106, 123, 0.45)';
-    ctx.moveTo(ox, oy);
-    ctx.lineTo(xx, xy);
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.strokeStyle = 'rgba(139, 90, 90, 0.45)';
-    ctx.moveTo(ox, oy);
-    ctx.lineTo(yx, yy);
-    ctx.stroke();
+    const label = '(0,0)';
+    ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
+    const lx = cx + 7;
+    const ly = cy + 7;
+    const lw = ctx.measureText(label).width;
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = this.tokens.canvas;
+    ctx.fillRect(lx - 2, ly - 1, lw + 4, 12);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = dark ? 'rgba(203,213,225,0.78)' : 'rgba(51,65,85,0.78)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(label, lx, ly);
+    ctx.restore();
   }
 
   private drawSceneGeometry(ctx: CanvasRenderingContext2D, forceLight: boolean): void {
@@ -983,9 +1185,9 @@ export class DraftingViewport {
     const b = getBasis(this.viewPreset);
 
     const axes: Array<{ label: string; dir: Vec3; color: string }> = [
-      { label: 'X', dir: { x: 1, y: 0, z: 0 }, color: '#546A7B' },
-      { label: 'Y', dir: { x: 0, y: 1, z: 0 }, color: '#8B5A5A' },
-      { label: 'Z', dir: { x: 0, y: 0, z: 1 }, color: '#3D6E82' },
+      { label: 'X', dir: { x: 1, y: 0, z: 0 }, color: this.tokens.axisX },
+      { label: 'Y', dir: { x: 0, y: 1, z: 0 }, color: this.tokens.axisY },
+      { label: 'Z', dir: { x: 0, y: 0, z: 1 }, color: this.tokens.axisZ },
     ];
 
     ctx.save();

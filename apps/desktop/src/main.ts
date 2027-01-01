@@ -1,8 +1,14 @@
 import './styles.css';
-import { draftenApi } from './api';
+import {
+  draftenApi,
+  isTauriRuntime,
+  listenNativeFileDrop,
+  openNativeFileDialog,
+  saveNativeFileDialog,
+} from './api';
 import { I18N } from './i18n';
 import { renderIcon } from './icons';
-import { applyThemeToDocument, DARK_THEME, LIGHT_THEME } from './themes';
+import { applyThemeToDocument, DARK_THEME, LIGHT_THEME, normalizeThemeTokens } from './themes';
 import type {
   DisplayUnit,
   DockTab,
@@ -41,9 +47,6 @@ const STORAGE_THEME_KEY = 'draften.theme.v1';
 const STORAGE_SHORTCUTS_KEY = 'draften.shortcuts.v1';
 const STORAGE_ICONS_KEY = 'draften.icons.color.v1';
 const STORAGE_LOCALE_KEY = 'draften.locale.v1';
-const DEFAULT_SAVE_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/target/draften_session.drf';
-const FIXTURE_V0_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/tests/fixtures/sample_v0.drf';
-const FIXTURE_V1_PATH = '/home/antigravity/vanan4744-afk/-DraftCore/tests/fixtures/sample_v1.drf';
 
 class DraftenApp {
   private readonly root: HTMLElement;
@@ -85,6 +88,7 @@ class DraftenApp {
 
     this.buildShell();
     this.bindGlobalKeys();
+    this.bindFileDrop();
     void this.bootstrapBackend();
   }
 
@@ -96,10 +100,10 @@ class DraftenApp {
     try {
       const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
       if (savedTheme) {
-        const parsed = JSON.parse(savedTheme) as { name: ThemeName; tokens: ThemeTokens };
+        const parsed = JSON.parse(savedTheme) as { name: ThemeName; tokens: Partial<ThemeTokens> };
         if (parsed?.tokens?.canvas) {
           this.themeName = parsed.name;
-          this.themeTokens = parsed.tokens;
+          this.themeTokens = normalizeThemeTokens(parsed.tokens, parsed.name === 'dark');
         }
       }
       const savedKeys = localStorage.getItem(STORAGE_SHORTCUTS_KEY);
@@ -153,11 +157,16 @@ class DraftenApp {
       try {
         this.state = await draftenApi.getState();
         this.syncViewportFromState(this.state);
-        this.logMessage(
-          this.locale === 'id'
-            ? 'Terhubung ke inti Rust Command Bus (f64, satuan internal mm).'
-            : 'Connected to Rust Command Bus core (f64, internal unit mm).',
-        );
+        const startupNotice = await draftenApi.takeStartupNotice();
+        if (startupNotice) {
+          this.logMessage(startupNotice);
+        } else {
+          this.logMessage(
+            this.locale === 'id'
+              ? 'Terhubung ke inti Rust Command Bus (f64, satuan internal mm).'
+              : 'Connected to Rust Command Bus core (f64, internal unit mm).',
+          );
+        }
       } catch (err) {
         this.logMessage(String(err));
       }
@@ -767,13 +776,9 @@ class DraftenApp {
             ${renderIcon('save', 'precision')}
             <span>${t.tools.save}</span>
           </button>
-          <button class="tool-btn" data-act="load-v0" type="button">
-            ${renderIcon('migrate', 'modify')}
-            <span>${t.tools.loadV0}</span>
-          </button>
-          <button class="tool-btn" data-act="load-v1" type="button">
-            ${renderIcon('open', 'mono')}
-            <span>${t.tools.loadV1}</span>
+          <button class="tool-btn" data-act="open-doc" type="button">
+            ${renderIcon('open', 'modify')}
+            <span>${t.tools.openDoc}</span>
           </button>
         </div>
         <div class="panel-label">${t.panels.document}</div>
@@ -907,6 +912,10 @@ class DraftenApp {
                 ${renderIcon('open', 'mono')}
                 <span>${isId ? 'Impor SVG' : 'Import SVG'}</span>
               </button>
+              <button class="tool-btn" data-act="import-dwg" type="button">
+                ${renderIcon('open', 'modify')}
+                <span>${isId ? 'Impor DWG' : 'Import DWG'}</span>
+              </button>
               <button class="tool-btn" data-act="dwg-status" type="button">
                 ${renderIcon('migrate', 'modify')}
                 <span>DWG Bridge</span>
@@ -1031,11 +1040,8 @@ class DraftenApp {
           case 'save-doc':
             void this.saveFile();
             break;
-          case 'load-v0':
-            void this.loadFile(FIXTURE_V0_PATH);
-            break;
-          case 'load-v1':
-            void this.loadFile(FIXTURE_V1_PATH);
+          case 'open-doc':
+            void this.openFileWithDialog();
             break;
           case 'export-dxf':
             void this.exportIo('dxf');
@@ -1047,10 +1053,13 @@ class DraftenApp {
             void this.exportIo('pdf');
             break;
           case 'import-dxf':
-            void this.importIo('/home/antigravity/vanan4744-afk/-DraftCore/target/draften_export.dxf');
+            void this.importIoWithDialog('dxf');
             break;
           case 'import-svg':
-            void this.importIo('/home/antigravity/vanan4744-afk/-DraftCore/target/draften_export.svg');
+            void this.importIoWithDialog('svg');
+            break;
+          case 'import-dwg':
+            void this.importIoWithDialog('dwg');
             break;
           case 'dwg-status':
             void this.checkDwgBridge();
@@ -1584,7 +1593,11 @@ class DraftenApp {
     const fields: Array<{ key: keyof ThemeTokens; label: string }> = [
       { key: 'ribbon', label: t.colorRibbon },
       { key: 'canvas', label: t.colorCanvas },
-      { key: 'gridMajor', label: t.colorGrid },
+      { key: 'gridMinor', label: t.colorGridMinor },
+      { key: 'gridMajor', label: t.colorGridMajor },
+      { key: 'axisX', label: t.colorAxisX },
+      { key: 'axisY', label: t.colorAxisY },
+      { key: 'axisZ', label: t.colorAxisZ },
       { key: 'panel', label: t.colorPanel },
       { key: 'text', label: t.colorText },
       { key: 'highlight', label: t.colorHighlight },
@@ -1683,15 +1696,18 @@ class DraftenApp {
           isHex(parsed.highlight)
         ) {
           this.themeName = 'custom';
-          this.themeTokens = {
+          this.themeTokens = normalizeThemeTokens({
             ribbon: parsed.ribbon,
             canvas: parsed.canvas,
             gridMajor: parsed.gridMajor,
             gridMinor: parsed.gridMinor,
+            axisX: isHex(parsed.axisX) ? parsed.axisX : undefined,
+            axisY: isHex(parsed.axisY) ? parsed.axisY : undefined,
+            axisZ: isHex(parsed.axisZ) ? parsed.axisZ : undefined,
             panel: parsed.panel,
             text: parsed.text,
             highlight: parsed.highlight,
-          };
+          });
           applyThemeToDocument(this.themeName, this.themeTokens);
           this.viewport?.setTheme(this.themeTokens);
           this.saveThemePreference();
@@ -2077,12 +2093,104 @@ class DraftenApp {
 
   private async saveFile(customPath?: string) {
     try {
-      const res = await draftenApi.saveDcore(customPath ?? DEFAULT_SAVE_PATH);
-      this.applyServerState(res.state);
-      this.logMessage(`${this.t().msgSaved} ${res.saved_path}`);
+      if (customPath) {
+        const res = await draftenApi.saveDrf(customPath);
+        this.applyServerState(res.state);
+        this.logMessage(`${this.t().msgSaved} ${res.saved_path}`);
+        return;
+      }
+      if (isTauriRuntime()) {
+        const defaultName =
+          this.state?.current_file_path ??
+          `${(this.state?.document.metadata.title ?? 'draften_drawing').replace(/[^\w.-]+/g, '_')}.drf`;
+        const picked = await saveNativeFileDialog(defaultName, [
+          { name: 'Draften Drawing', extensions: ['drf'] },
+        ]);
+        if (!picked) return;
+        const target = picked.toLowerCase().endsWith('.drf') ? picked : `${picked}.drf`;
+        const res = await draftenApi.saveDrf(target);
+        this.applyServerState(res.state);
+        this.logMessage(`${this.t().msgSaved} ${res.saved_path}`);
+        return;
+      }
+      // Browser/dev fallback: download real .drf bundle via Blob
+      const res = await draftenApi.saveDrfBytes();
+      const baseName = `${(this.state?.document.metadata.title ?? 'draften_drawing').replace(/[^\w.-]+/g, '_')}.drf`;
+      this.downloadBase64(res.bytes_base64, baseName, 'application/zip');
+      this.logMessage(`${this.t().msgSaved} ${baseName} (${res.bytes_written} B)`);
     } catch (err) {
       this.logMessage(`Error: ${String(err)}`);
     }
+  }
+
+  private async openFileWithDialog() {
+    try {
+      if (isTauriRuntime()) {
+        const picked = await openNativeFileDialog([
+          { name: 'Draften Drawing', extensions: ['drf'] },
+        ]);
+        if (!picked) return;
+        await this.loadFile(picked);
+        return;
+      }
+      const file = await this.pickBrowserFile('.drf');
+      if (!file) return;
+      const b64 = await this.fileToBase64(file);
+      const res = await draftenApi.loadDrfBytes(file.name, b64);
+      this.applyServerState(res.state);
+      const mig =
+        res.migrated_from_version !== null
+          ? ` (${this.t().msgMigrated} v${res.migrated_from_version}→v1)`
+          : '';
+      this.logMessage(`${this.t().msgLoaded} ${res.state.document.metadata.title}${mig}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private pickBrowserFile(accept: string): Promise<File | null> {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = accept;
+      input.style.display = 'none';
+      input.addEventListener('change', () => {
+        const file = input.files?.[0] ?? null;
+        input.remove();
+        resolve(file);
+      });
+      input.addEventListener('cancel', () => {
+        input.remove();
+        resolve(null);
+      });
+      document.body.appendChild(input);
+      input.click();
+    });
+  }
+
+  private async fileToBase64(file: File): Promise<string> {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < buf.length; i += chunk) {
+      binary += String.fromCharCode(...buf.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  private downloadBase64(base64: string, filename: string, mime: string): void {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   private async loadFile(path: string) {
@@ -2742,11 +2850,69 @@ class DraftenApp {
 
   private async exportIo(format: 'dxf' | 'svg' | 'pdf' | 'dwg', customPath?: string) {
     try {
-      const target =
-        customPath ?? `/home/antigravity/vanan4744-afk/-DraftCore/target/draften_export.${format}`;
-      const res = await draftenApi.exportFile(format, target);
+      if (customPath) {
+        const res = await draftenApi.exportFile(format, customPath);
+        this.logMessage(
+          `${format.toUpperCase()} exported (${res.bytes_written} B) → ${res.exported_path}`,
+        );
+        return;
+      }
+      if (isTauriRuntime()) {
+        const baseName = (this.state?.document.metadata.title ?? 'draften_export').replace(
+          /[^\w.-]+/g,
+          '_',
+        );
+        const picked = await saveNativeFileDialog(`${baseName}.${format}`, [
+          { name: `${format.toUpperCase()} File`, extensions: [format] },
+        ]);
+        if (!picked) return;
+        const target = picked.toLowerCase().endsWith(`.${format}`) ? picked : `${picked}.${format}`;
+        const res = await draftenApi.exportFile(format, target);
+        this.logMessage(
+          `${format.toUpperCase()} exported (${res.bytes_written} B) → ${res.exported_path}`,
+        );
+        return;
+      }
+      if (format === 'dwg') {
+        this.logMessage(
+          this.locale === 'id'
+            ? 'Ekspor DWG memerlukan aplikasi desktop Draften + LibreDWG eksternal.'
+            : 'DWG export requires the Draften desktop app + external LibreDWG.',
+        );
+        return;
+      }
+      const res = await draftenApi.exportBytes(format);
+      const mime =
+        format === 'svg' ? 'image/svg+xml' : format === 'pdf' ? 'application/pdf' : 'application/dxf';
+      const filename = `draften_export.${format}`;
+      this.downloadBase64(res.bytes_base64, filename, mime);
+      this.logMessage(`${format.toUpperCase()} exported (${res.bytes_written} B) → ${filename}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async importIoWithDialog(format: 'dxf' | 'svg' | 'dwg') {
+    try {
+      if (isTauriRuntime()) {
+        const picked = await openNativeFileDialog([
+          { name: `${format.toUpperCase()} File`, extensions: [format] },
+        ]);
+        if (!picked) return;
+        await this.importIo(picked);
+        return;
+      }
+      if (format === 'dwg') {
+        await this.checkDwgBridge();
+        return;
+      }
+      const file = await this.pickBrowserFile(`.${format}`);
+      if (!file) return;
+      const b64 = await this.fileToBase64(file);
+      const res = await draftenApi.importBytes(file.name, b64);
+      this.applyServerState(res.state);
       this.logMessage(
-        `${format.toUpperCase()} exported (${res.bytes_written} B) → ${res.exported_path}`,
+        `Imported ${res.format.toUpperCase()} (${res.state.entity_count} entities) from ${file.name}`,
       );
     } catch (err) {
       this.logMessage(`Error: ${String(err)}`);
@@ -2763,6 +2929,57 @@ class DraftenApp {
     } catch (err) {
       this.logMessage(`Error: ${String(err)}`);
     }
+  }
+
+  private bindFileDrop(): void {
+    // 1. Native Tauri drag-and-drop (full OS path emitted from Rust window event)
+    void listenNativeFileDrop((droppedPath) => {
+      const lower = droppedPath.toLowerCase();
+      if (lower.endsWith('.drf')) {
+        void this.loadFile(droppedPath);
+      } else if (lower.endsWith('.dxf') || lower.endsWith('.svg')) {
+        void this.importIo(droppedPath);
+      }
+    });
+
+    // 2. HTML5 drag-and-drop fallback onto the canvas (browser/dev/Playwright)
+    const dropZone = this.root.querySelector<HTMLElement>('#cad-canvas');
+    if (!dropZone) return;
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith('.drf') && !lower.endsWith('.dxf') && !lower.endsWith('.svg')) {
+        this.logMessage(
+          this.locale === 'id'
+            ? `Format tidak didukung untuk seret-lepas: ${file.name}`
+            : `Unsupported drop format: ${file.name}`,
+        );
+        return;
+      }
+      void (async () => {
+        try {
+          const b64 = await this.fileToBase64(file);
+          if (lower.endsWith('.drf')) {
+            const res = await draftenApi.loadDrfBytes(file.name, b64);
+            this.applyServerState(res.state);
+            this.logMessage(`${this.t().msgLoaded} ${res.state.document.metadata.title}`);
+          } else {
+            const res = await draftenApi.importBytes(file.name, b64);
+            this.applyServerState(res.state);
+            this.logMessage(
+              `Imported ${res.format.toUpperCase()} (${res.state.entity_count} entities) from ${file.name}`,
+            );
+          }
+        } catch (err) {
+          this.logMessage(`Error: ${String(err)}`);
+        }
+      })();
+    });
   }
 
   private async checkDwgBridge() {

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Minimum default permissions for Draften desktop & Android shell",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }

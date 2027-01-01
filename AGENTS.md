@@ -29,6 +29,12 @@ Setiap agen dan sesi pengembangan **wajib** mematuhi seluruh aturan berikut tanp
 5. **Format Native `.drf`:** selalu berversi, migrasi otomatis dari versi lama, simpan contoh file setiap versi di `tests/fixtures/`, tolak menimpa versi lebih baru, dan wajib **atomic save** + backup/autosave.
 6. **Keamanan File:** semua file luar & plugin dianggap tidak tepercaya. Dilarang `unwrap()`/`panic!` pada parser input luar. Wajib validasi batas ukuran, kedalaman, memori, dan waktu; SVG bebas skrip/resource luar.
 7. **Isolasi Kernel 3D (`GeometryKernel`):** mulai Tahap 3, semua operasi B-Rep/solid 3D wajib dipisahkan di balik trait `GeometryKernel` (`crates/dc-kernel-ffi`). Crate inti Rust tetap mempertahankan `unsafe_code = "forbid"` (kode `unsafe` FFI hanya boleh berada di `dc-kernel-ffi`), dan build default wajib tetap ringan tanpa ketergantungan wajib ke OCCT (OCCT ditautkan dinamis di balik feature flag, dengan fallback Android yang jujur).
+8. **Constraint Solver 2D Clean-Room (`crates/dc-solver`):** solver sketsa 2D geometrik & dimensional wajib ditulis clean-room di `crates/dc-solver` memakai `f64` dan bebas kode GPL/AGPL.
+9. **Persistent Topological Naming (`TopoRef` + `BRepTools_History`):** sebelum fitur solid 3D parametrik pertama diterapkan, wajib tersedia sistem penamaan topologi persisten berbasis `TopoRef` dan `BRepTools_History` agar referensi tepi/muka tidak rusak saat dimensi diubah.
+10. **Document DAG dengan *Incremental Recomputation*:** pohon fitur dan dependensi di `dc-doc` wajib direpresentasikan sebagai *Directed Acyclic Graph* (DAG) dengan evaluasi ulang inkremental (hanya menghitung ulang node terdampak).
+11. **Keamanan FFI C++ (`try/catch` + `BRepCheck_Analyzer`):** seluruh batas `extern "C"` pada `native/occt-bridge` wajib membungkus eksekusi dalam `try/catch` (dilarang exception melintasi FFI) dan memvalidasi hasil B-Rep dengan `BRepCheck_Analyzer`.
+12. **Jalur Mesh 3D Biner (*Zero-JSON*) & GPU Nyata:** data tessellation/mesh 3D dari inti Rust ke renderer desktop wajib memakai buffer biner (*zero-JSON*), dan build desktop wajib mengaktifkan renderer GPU nyata (`wgpu`), bukan hanya fallback Canvas 2D.
+13. **Golden Geometry Regression Tests:** setiap fitur 3D inti wajib disertai tes regresi geometri acuan (*golden tests*) yang memverifikasi volume, luas permukaan, sifat *manifold*, dan ketahanan terhadap uji edit dimensi 3× berturut-turut.
 
 ## 5. Orisinalitas, Lisensi & Biaya Gratis
 - **Clean-room total:** jangan menyalin kode, ikon, gambar, teks bantuan, format rahasia, atau desain khas produk pihak lain.

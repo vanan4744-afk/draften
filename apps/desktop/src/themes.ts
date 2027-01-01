@@ -1,24 +1,30 @@
 import type { ThemeName, ThemeTokens } from './types';
 
-/** Default light drafting theme closely honoring the mood of the user's reference image. */
+/** Default light CAD theme: clean neutral drafting surface with crisp grid & RGB axes. */
 export const LIGHT_THEME: ThemeTokens = {
-  ribbon: '#F3F3F3',
-  canvas: '#FFFDF2',
-  gridMajor: '#CFC9B0',
-  gridMinor: '#E7E3CE',
-  panel: '#F0F0F2',
-  text: '#1C1C1E',
-  highlight: '#2B6CB0',
+  ribbon: '#F3F4F6',
+  canvas: '#F8F9FA',
+  gridMajor: '#CBD2DC',
+  gridMinor: '#E7EBEF',
+  axisX: '#DC2626',
+  axisY: '#16A34A',
+  axisZ: '#2563EB',
+  panel: '#F0F1F3',
+  text: '#1C1E21',
+  highlight: '#2563EB',
 };
 
-/** Neutral dark drafting theme (no purple-on-dark trope; crisp slate/charcoal engineering tone). */
+/** Neutral dark CAD theme: balanced slate/charcoal contrast with clean cool-grey grid. */
 export const DARK_THEME: ThemeTokens = {
-  ribbon: '#2C2D30',
-  canvas: '#1B1F24',
-  gridMajor: '#38414C',
-  gridMinor: '#262D35',
-  panel: '#25262A',
-  text: '#E8EAED',
+  ribbon: '#2B2E33',
+  canvas: '#161A20',
+  gridMajor: '#343D4A',
+  gridMinor: '#222832',
+  axisX: '#EF4444',
+  axisY: '#22C55E',
+  axisZ: '#3B82F6',
+  panel: '#23262B',
+  text: '#E6E9EE',
   highlight: '#4DA3FF',
 };
 
@@ -47,15 +53,15 @@ function rgbToHex(r: number, g: number, b: number): string {
   );
 }
 
-/** Derive a softer minor grid color blended toward the canvas background. */
+/** Derive a softer minor grid color blended toward the canvas background (for legacy JSON migration). */
 export function deriveMinorGrid(gridMajor: string, canvas: string): string {
   const g = hexToRgb(gridMajor);
   const c = hexToRgb(canvas);
   if (!g || !c) return gridMajor;
   return rgbToHex(
-    g[0] * 0.45 + c[0] * 0.55,
-    g[1] * 0.45 + c[1] * 0.55,
-    g[2] * 0.45 + c[2] * 0.55,
+    g[0] * 0.42 + c[0] * 0.58,
+    g[1] * 0.42 + c[1] * 0.58,
+    g[2] * 0.42 + c[2] * 0.58,
   );
 }
 
@@ -67,24 +73,47 @@ export function isDarkColor(hex: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
 }
 
+/** Fill missing axis tokens cleanly when loading older saved themes. */
+export function normalizeThemeTokens(partial: Partial<ThemeTokens>, darkHint = false): ThemeTokens {
+  const base = darkHint || (partial.canvas ? isDarkColor(partial.canvas) : false)
+    ? DARK_THEME
+    : LIGHT_THEME;
+  return {
+    ribbon: partial.ribbon ?? base.ribbon,
+    canvas: partial.canvas ?? base.canvas,
+    gridMajor: partial.gridMajor ?? base.gridMajor,
+    gridMinor: partial.gridMinor ?? (partial.gridMajor && partial.canvas
+      ? deriveMinorGrid(partial.gridMajor, partial.canvas)
+      : base.gridMinor),
+    axisX: partial.axisX ?? base.axisX,
+    axisY: partial.axisY ?? base.axisY,
+    axisZ: partial.axisZ ?? base.axisZ,
+    panel: partial.panel ?? base.panel,
+    text: partial.text ?? base.text,
+    highlight: partial.highlight ?? base.highlight,
+  };
+}
+
 export function applyThemeToDocument(themeName: ThemeName, tokens: ThemeTokens): void {
   const root = document.documentElement;
   const darkSurface = isDarkColor(tokens.panel) || isDarkColor(tokens.ribbon);
   root.dataset.theme = themeName;
   root.style.colorScheme = darkSurface ? 'dark' : 'light';
 
-  const minor = deriveMinorGrid(tokens.gridMajor, tokens.canvas);
-  const frameBg = darkSurface ? '#1E1F22' : '#D6D6D8';
-  const borderCol = darkSurface ? '#3D4045' : '#C9C9CE';
-  const headerBg = darkSurface ? '#18191B' : '#3A3A3C';
-  const mutedText = darkSurface ? '#A4A9B2' : '#585A61';
-  const cmdInputBg = darkSurface ? '#222428' : '#FFFFFF';
+  const frameBg = darkSurface ? '#1B1E23' : '#D9DCE0';
+  const borderCol = darkSurface ? '#3B414A' : '#C8CDD4';
+  const headerBg = darkSurface ? '#16191D' : '#353941';
+  const mutedText = darkSurface ? '#9EA6B2' : '#585E67';
+  const cmdInputBg = darkSurface ? '#1E2228' : '#FFFFFF';
 
   root.style.setProperty('--dc-header-bg', headerBg);
   root.style.setProperty('--dc-ribbon-bg', tokens.ribbon);
   root.style.setProperty('--dc-canvas-bg', tokens.canvas);
   root.style.setProperty('--dc-grid-major', tokens.gridMajor);
-  root.style.setProperty('--dc-grid-minor', minor);
+  root.style.setProperty('--dc-grid-minor', tokens.gridMinor);
+  root.style.setProperty('--dc-axis-x', tokens.axisX);
+  root.style.setProperty('--dc-axis-y', tokens.axisY);
+  root.style.setProperty('--dc-axis-z', tokens.axisZ);
   root.style.setProperty('--dc-panel-bg', tokens.panel);
   root.style.setProperty('--dc-frame-bg', frameBg);
   root.style.setProperty('--dc-border', borderCol);

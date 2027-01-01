@@ -24,7 +24,7 @@
 | F-012 | Atomic save (temp + fsync + checksum + rename), backup, & autosave/recovery | 1A | teruji | `.bak`, SHA-256, & save `.drf` lewat UI lulus |
 | F-013 | Jendela utama default sesuai suasana gambar referensi (clean-room) | 1B | teruji | Polesan 1C: dock ramping (viewport `838px`/1280), ikon tajam, grid halus (`stage1c_light_full_polished.png`) |
 | F-014 | Mode UI ganda: **Sederhana** (2D ringan) & **Lengkap** (profesional) | 1B | teruji | Verified via `stage1b_simple_2d.png` & regresi 1C (`.drf` sama) |
-| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | teruji | Preset Terang/Gelap/Kustom + ekspor/impor JSON teruji (`stage1c_dark_polished.png`) |
+| F-015 | Kustomisasi warna terpisah (ribbon, kanvas, grid, panel, teks, highlight) + Terang/Gelap/Kustom | 1B | teruji | Hotfix `v0.2.1`: palet netral bersih + 10 kontrol warna terpisah (termasuk `Grid Minor`, `Grid Major`, `Sumbu X/Y/Z`) + grid adaptif `0.5 px` & fade iso (`v021_theme_settings_axes.png`) |
 | F-016 | Ikon orisinal berwarna selektif (2–4 per panel, maks 5 warna semantik) | 1B | teruji | SVG orisinal `stroke-width=1.6` + `geometricPrecision`; toggle warna/monokrom teruji |
 | F-017 | Pencarian perintah (Search Command), command line, & shortcut kustom | 1B | teruji | Pencarian dwibahasa ID/EN (`Ctrl+K`), command line, & shortcut `localStorage` |
 | F-018 | Bahasa Indonesia & English (i18n JSON) | 1B | teruji | Switch runtime ID↔EN lolos di Playwright |
@@ -32,7 +32,7 @@
 | F-020 | Primitif uji alur end-to-end: garis & lingkaran via Command Bus | 1B | teruji | Line/Circle + Undo/Redo + Unit + Preview + Save/Load `.drf` lolos E2E |
 | F-021 | Dukungan dasar sentuh & stylus (Android layout responsif) | 1B | sebagian | Pointer Events pinch/pan + layout 390px `MOBILE_OVERFLOW: False` teruji; perangkat Android fisik belum diuji |
 | F-022 | Tutorial interaktif dasar | 1B | teruji | Dialog panduan 4 langkah offline lolos |
-| F-023 | Installer awal Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), Android (`.apk`) | 1C | sebagian | Config Tauri v2 (`tauri.conf.json`, ikon orisinal `.png/.ico/.icns`, 15 perintah IPC `api.ts` terhubung, `.drf` assoc) & `release.yml` siap; artefak belum dibuild/diuji di runner & OS asli |
+| F-023 | Installer awal Windows (`.exe`/`.msi`), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), Android (`.apk`) | 1C | sebagian | Build desktop `v0.2.0` sukses di CI (Linux/Win/macOS x64+arm64); hotfix `v0.2.1` menambah `tauri-plugin-dialog`, CLI `%1`, drag-drop, `publisher: "Draften"`, & `no_hardcoded_paths.rs` — menunggu uji CI `v0.2.1` & OS fisik |
 | F-024 | Prompt installer ("Pasang atau tidak?"), shortcut, & uninstall standar OS | 1C | sebagian | Konfigurasi NSIS/DEB/DMG ditambahkan; verifikasi UI installer fisik menunggu rilis pertama |
 | F-025 | Workflow `.github/workflows/release.yml` (gate tes, draft release, SHA-256, pinned actions) | 1C | sebagian | Ditulis lengkap (SHA-pinned, minimum permissions, draft + `SHA256SUMS.txt` + `docs/RELEASE_AND_SECRETS.md`); belum dijalankan dari tag `v*` |
 | F-026 | Benchmark otomatis dasar: cold start ≤ 3 dtk, 50k garis 60 fps, RAM kosong ≤ 500 MB | 1C | sebagian | `dc-bench` CPU lulus (50k garis p95 `4.76 ms` ≤ `16.7 ms`, RSS kosong `1.46 MB`, 20× `.drf` `+296 KB`); FPS GPU display & cold start desktop belum diukur |

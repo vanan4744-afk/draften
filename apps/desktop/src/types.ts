@@ -191,6 +191,9 @@ export interface ThemeTokens {
   canvas: string;
   gridMajor: string;
   gridMinor: string;
+  axisX: string;
+  axisY: string;
+  axisZ: string;
   panel: string;
   text: string;
   highlight: string;

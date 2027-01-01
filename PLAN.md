@@ -488,5 +488,27 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
   - Memecah **Tahap 3** menjadi 4 subtahap: **3A**, **3B**, **3C**, dan **3D**.
 - **Belum menulis kode Tahap 3A** — berhenti menunggu konfirmasi push `v0.2.0` / lanjut Tahap 3A.
 
+### Hotfix `v0.2.1` (Audit Biner Windows `Draften_0.2.0_x64-setup.exe`) — 2027-01-01
+- **Perbaikan portabilitas & shell Tauri v2:**
+  - Menghapus seluruh path Linux hardcoded (`/home/antigravity/...`) dari `apps/desktop/src/` (`DEFAULT_SAVE_PATH`, `FIXTURE_V0_PATH`, `FIXTURE_V1_PATH`, tombol impor/ekspor).
+  - Menambahkan **`tauri-plugin-dialog = "2"`** (MIT/Apache-2.0, tercatat di `LICENSES.md` + permission minimum `"dialog:default"` di `capabilities/default.json`) agar Save/Open `.drf` dan Import/Export DXF/SVG/PDF/DWG membuka dialog OS native (Windows Explorer / Finder / Linux portal), dengan fallback `<input type="file">` / Blob download via endpoint byte `/api/save-bytes`, `/api/load-bytes`, `/api/export-bytes`, `/api/import-bytes` di `dc-server` (MSRV 1.80 compatible).
+  - Menambahkan argumen CLI **`"%1"`** (`std::env::args_os()`) di `apps/desktop/src-tauri/src/lib.rs` agar klik ganda file `.drf` (serta `.dxf`/`.svg`) langsung memuat dokumen saat aplikasi terbuka (`take_startup_notice()`).
+  - Menambahkan dukungan **drag-and-drop** file `.drf`/`.dxf`/`.svg` ke kanvas (event native `WindowEvent::DragDrop` → `draften://file-dropped` + fallback HTML5 `drop`).
+  - Merapikan sisa penamaan lama (`saveDcore` → **`saveDrf`**) dan menambahkan `"publisher": "Draften"` di `tauri.conf.json` (mencegah metadata NSIS `Draftendraften`).
+  - Menambahkan tes regresi otomatis **`crates/dc-io/tests/no_hardcoded_paths.rs`** yang gagal bila ada string `/home/` atau `C:\` di `apps/desktop/src/`.
+- **Invarian Arsitektur Tahap 3A:**
+  - Menambahkan **Invarian 8–13** di `AGENTS.md` (`crates/dc-solver`, `TopoRef` + `BRepTools_History`, Document DAG inkremental, `try/catch` + `BRepCheck_Analyzer`, jalur mesh biner *zero-JSON* + renderer GPU nyata desktop, *Golden Geometry Regression Tests*).
+- **Polesan Grid & Sumbu CAD:**
+  - Tema default Terang & Gelap dirapikan ke palet **netral & bersih** (tanpa kesan kecokelatan/kusam) dengan kontrol warna terpisah untuk **Grid Minor**, **Grid Major**, **Sumbu X**, **Sumbu Y**, dan **Sumbu Z** (bilingual ID/EN + migrasi otomatis tema JSON lama).
+  - **Grid adaptif multi-level** (`1–2–5 × 10^k`, hierarki `5×`/`10×`), **anti-blur `0.5 px` snapping** pada mode ortografik, **radial edge fade halus** pada mode `iso`/3D, **sumbu X merah / Y hijau / Z biru** melintasi `(0,0)`, serta penanda origin `(0,0)` bermask agar selalu terbaca jelas.
+- **Bukti uji (Linux Ubuntu 24.04 + Chromium Playwright):**
+  - `rustfmt --edition 2021` (`src-tauri/src/lib.rs`) & `cargo fmt --all -- --check`: lolos.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets`: **35 passed, 0 failed** (termasuk `no_hardcoded_paths`).
+  - `npm --prefix apps/desktop run build` (`draften-desktop-ui@0.2.1`): lolos (`622 ms`, JS `137.25 kB`, CSS `16.28 kB`).
+  - Playwright E2E ganda: `V021_HTTP_E2E_PASSED (scrollW=1280)` (termasuk `/api/load-bytes` migrasi `v0→v1`, `/api/save-bytes`, `/api/export-bytes` DXF/SVG/PDF, 10 color picker terpisah) & `V021_TAURI_DIALOG_CLI_DROP_PASSED` (`dialog.save`/`dialog.open`, `take_startup_notice`, `draften://file-dropped`, 0 kebocoran `/api/*`).
+  - Screenshot nyata terverifikasi: `v021_light_iso_grid.png`, `v021_light_top_ortho.png`, `v021_dark_iso_grid.png`, `v021_dark_top_adaptive.png`, `v021_theme_settings_axes.png`, `v021_file_tab_clean.png`.
+- **Batasan jujur tersisa:** kompilasi biner desktop `src-tauri` dengan `tauri-plugin-dialog` belum dijalankan lokal (`libwebkit2gtk-4.1-dev` tidak terpasang di VM Linux) — verifikasi penuh Windows/Linux/macOS akan berjalan di GitHub Actions saat tag `v0.2.1` di-push. Belum diuji fisik di Windows Explorer / Finder / Android.
+
 
 

@@ -7,17 +7,75 @@ import type {
 } from './types';
 
 type TauriInvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+type TauriDialogOpenFn = (opts?: {
+  multiple?: boolean;
+  directory?: boolean;
+  filters?: Array<{ name: string; extensions: string[] }>;
+}) => Promise<string | string[] | null>;
+type TauriDialogSaveFn = (opts?: {
+  defaultPath?: string;
+  filters?: Array<{ name: string; extensions: string[] }>;
+}) => Promise<string | null>;
+type TauriListenFn = (
+  event: string,
+  handler: (event: { payload: string }) => void,
+) => Promise<() => void>;
 
-function getTauriInvoke(): TauriInvokeFn | null {
+interface TauriGlobal {
+  core?: { invoke?: TauriInvokeFn };
+  dialog?: { open?: TauriDialogOpenFn; save?: TauriDialogSaveFn };
+  event?: { listen?: TauriListenFn };
+}
+
+function getTauriGlobal(): TauriGlobal | null {
   const win = window as unknown as {
-    __TAURI__?: { core?: { invoke?: TauriInvokeFn } };
+    __TAURI__?: TauriGlobal;
     __TAURI_INTERNALS__?: { invoke?: TauriInvokeFn };
   };
-  return win.__TAURI__?.core?.invoke ?? win.__TAURI_INTERNALS__?.invoke ?? null;
+  if (win.__TAURI__?.core?.invoke) return win.__TAURI__;
+  if (win.__TAURI_INTERNALS__?.invoke) return { core: { invoke: win.__TAURI_INTERNALS__.invoke } };
+  return null;
+}
+
+function getTauriInvoke(): TauriInvokeFn | null {
+  return getTauriGlobal()?.core?.invoke ?? null;
 }
 
 export function isTauriRuntime(): boolean {
   return getTauriInvoke() !== null;
+}
+
+export async function openNativeFileDialog(
+  filters: Array<{ name: string; extensions: string[] }>,
+): Promise<string | null> {
+  const fn = getTauriGlobal()?.dialog?.open;
+  if (!fn) return null;
+  const picked = await fn({ multiple: false, directory: false, filters });
+  if (typeof picked === 'string' && picked.trim().length > 0) return picked;
+  return null;
+}
+
+export async function saveNativeFileDialog(
+  defaultPath: string,
+  filters: Array<{ name: string; extensions: string[] }>,
+): Promise<string | null> {
+  const fn = getTauriGlobal()?.dialog?.save;
+  if (!fn) return null;
+  const picked = await fn({ defaultPath, filters });
+  if (typeof picked === 'string' && picked.trim().length > 0) return picked;
+  return null;
+}
+
+export async function listenNativeFileDrop(
+  onDropPath: (path: string) => void,
+): Promise<(() => void) | null> {
+  const listen = getTauriGlobal()?.event?.listen;
+  if (!listen) return null;
+  return listen('draften://file-dropped', (evt) => {
+    if (typeof evt.payload === 'string' && evt.payload.trim()) {
+      onDropPath(evt.payload);
+    }
+  });
 }
 
 function makeEnvelope(payload: Record<string, unknown>, source = 'ui', label?: string) {
@@ -203,7 +261,7 @@ export const draftenApi = {
     });
   },
 
-  saveDcore(path: string): Promise<{ saved_path: string; state: ServerState }> {
+  saveDrf(path: string): Promise<{ saved_path: string; state: ServerState }> {
     return invokeOrFetch('save_drf', { path }, '/api/save', {
       method: 'POST',
       body: JSON.stringify({ path }),
@@ -218,6 +276,48 @@ export const draftenApi = {
     return invokeOrFetch('load_drf', { path }, '/api/load', {
       method: 'POST',
       body: JSON.stringify({ path }),
+    });
+  },
+
+  async takeStartupNotice(): Promise<string | null> {
+    const invoke = getTauriInvoke();
+    if (!invoke) return null;
+    try {
+      return await invoke<string | null>('take_startup_notice');
+    } catch {
+      return null;
+    }
+  },
+
+  saveDrfBytes(): Promise<{ format: string; bytes_base64: string; bytes_written: number }> {
+    return requestJson('/api/save-bytes', { method: 'POST' });
+  },
+
+  loadDrfBytes(filename: string, bytesBase64: string): Promise<{
+    filename: string;
+    migrated_from_version: number | null;
+    read_only_newer_version: boolean;
+    state: ServerState;
+  }> {
+    return requestJson('/api/load-bytes', {
+      method: 'POST',
+      body: JSON.stringify({ filename, bytes_base64: bytesBase64 }),
+    });
+  },
+
+  exportBytes(
+    format: 'dxf' | 'svg' | 'pdf',
+  ): Promise<{ format: string; bytes_base64: string; bytes_written: number }> {
+    return requestJson('/api/export-bytes', {
+      method: 'POST',
+      body: JSON.stringify({ format }),
+    });
+  },
+
+  importBytes(filename: string, bytesBase64: string): Promise<{ format: string; state: ServerState }> {
+    return requestJson('/api/import-bytes', {
+      method: 'POST',
+      body: JSON.stringify({ filename, bytes_base64: bytesBase64 }),
     });
   },
 

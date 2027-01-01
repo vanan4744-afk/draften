@@ -15,14 +15,15 @@ use dc_io::{
 use dc_math::Point2;
 use dc_render::{extract_scene, RenderScene, DEFAULT_CIRCLE_SEGMENTS};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{DragDropEvent, Emitter, State, WindowEvent};
 
 pub struct CoreInner {
     pub bus: CommandBus,
     pub current_file_path: Option<PathBuf>,
     pub macro_recording: bool,
+    pub startup_notice: Option<String>,
 }
 
 pub struct CoreState {
@@ -410,18 +411,95 @@ fn import_file(path: String, state: State<'_, CoreState>) -> Result<ImportRespon
     })
 }
 
+fn is_supported_drop_ext(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("drf" | "dxf" | "svg")
+    )
+}
+
+fn load_initial_cli_arg(inner: &mut CoreInner) {
+    let Some(arg) = std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .find(|p| p.is_file() && is_supported_drop_ext(p))
+    else {
+        return;
+    };
+
+    let ext = arg
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let limits = SecurityLimits::default();
+
+    let result = match ext.as_str() {
+        "drf" => load_dcore(&arg, limits).map(|loaded| {
+            let msg = match loaded.migrated_from_version {
+                Some(v) => format!("Opened {} (migrated v{}→v1)", arg.display(), v),
+                None => format!("Opened {}", arg.display()),
+            };
+            (loaded.document, Some(arg.clone()), msg)
+        }),
+        "dxf" => std::fs::read(&arg)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| import_dxf(&bytes, limits).map_err(|e| e.to_string()))
+            .map(|doc| (doc, None, format!("Imported DXF: {}", arg.display()))),
+        "svg" => std::fs::read(&arg)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| import_svg(&bytes, limits).map_err(|e| e.to_string()))
+            .map(|doc| (doc, None, format!("Imported SVG: {}", arg.display()))),
+        _ => return,
+    };
+
+    match result {
+        Ok((doc, saved_path, notice)) => {
+            inner.bus.replace_document(doc);
+            inner.current_file_path = saved_path;
+            inner.startup_notice = Some(notice);
+        }
+        Err(err) => {
+            inner.startup_notice = Some(format!("Failed to open {}: {}", arg.display(), err));
+        }
+    }
+}
+
+#[tauri::command]
+fn take_startup_notice(state: State<'_, CoreState>) -> Result<Option<String>, String> {
+    let mut guard = state
+        .inner
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    Ok(guard.startup_notice.take())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut inner = CoreInner {
+        bus: CommandBus::new(Document::new("Tanpa Judul 1")),
+        current_file_path: None,
+        macro_recording: false,
+        startup_notice: None,
+    };
+    load_initial_cli_arg(&mut inner);
     let core_state = CoreState {
-        inner: Mutex::new(CoreInner {
-            bus: CommandBus::new(Document::new("Tanpa Judul 1")),
-            current_file_path: None,
-            macro_recording: false,
-        }),
+        inner: Mutex::new(inner),
     };
 
     if let Err(err) = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(core_state)
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                if let Some(target) = paths.iter().find(|p| is_supported_drop_ext(p)) {
+                    let _ = window.emit("draften://file-dropped", target.display().to_string());
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             health_check,
             get_state,
@@ -438,6 +516,7 @@ pub fn run() {
             dwg_status,
             export_file,
             import_file,
+            take_startup_notice,
         ])
         .run(tauri::generate_context!())
     {
