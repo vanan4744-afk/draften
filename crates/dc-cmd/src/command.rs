@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use dc_doc::{
-    ColorRgba, EntityId, EntityKind, LayerId, PaperOrientation, PaperSize, ProjectionAngle,
-    RationaleNote,
+    BlockDef, BlockId, ColorRgba, EntityId, EntityKind, LayerId, LayoutMode, LineType, PaperLayout,
+    PaperOrientation, PaperSize, ProjectionAngle, RationaleNote,
 };
 use dc_math::{DisplayUnit, FloatingOrigin, Point2};
 use serde::{Deserialize, Serialize};
@@ -126,6 +126,52 @@ pub enum CommandPayload {
         color: ColorRgba,
         #[serde(default = "default_lineweight_mm")]
         lineweight_mm: f64,
+        #[serde(default)]
+        linetype: LineType,
+    },
+    UpdateLayer {
+        id: LayerId,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        color: Option<ColorRgba>,
+        #[serde(default)]
+        visible: Option<bool>,
+        #[serde(default)]
+        locked: Option<bool>,
+        #[serde(default)]
+        lineweight_mm: Option<f64>,
+        #[serde(default)]
+        linetype: Option<LineType>,
+    },
+    DeleteLayer {
+        id: LayerId,
+    },
+    SetActiveLayer {
+        id: LayerId,
+    },
+    DefineBlock {
+        block: BlockDef,
+    },
+    DeleteBlock {
+        id: BlockId,
+    },
+    InsertBlockRef {
+        #[serde(default = "EntityId::new")]
+        id: EntityId,
+        block_id: BlockId,
+        layer_id: Option<LayerId>,
+        position: Point2,
+        #[serde(default = "default_one")]
+        scale: f64,
+        #[serde(default)]
+        rotation_rad: f64,
+    },
+    SetLayoutMode {
+        mode: LayoutMode,
+    },
+    SetPaperLayout {
+        layout: PaperLayout,
     },
     SetDisplayUnit {
         unit: DisplayUnit,
@@ -150,6 +196,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_one() -> f64 {
+    1.0
+}
+
 impl CommandPayload {
     pub fn name(&self) -> &'static str {
         match self {
@@ -168,6 +218,14 @@ impl CommandPayload {
             Self::ChamferLines { .. } => "chamfer_lines",
             Self::DeleteEntity { .. } => "delete_entity",
             Self::CreateLayer { .. } => "create_layer",
+            Self::UpdateLayer { .. } => "update_layer",
+            Self::DeleteLayer { .. } => "delete_layer",
+            Self::SetActiveLayer { .. } => "set_active_layer",
+            Self::DefineBlock { .. } => "define_block",
+            Self::DeleteBlock { .. } => "delete_block",
+            Self::InsertBlockRef { .. } => "insert_block_ref",
+            Self::SetLayoutMode { .. } => "set_layout_mode",
+            Self::SetPaperLayout { .. } => "set_paper_layout",
             Self::SetDisplayUnit { .. } => "set_display_unit",
             Self::SetPaper { .. } => "set_paper",
             Self::SetProjectionAngle { .. } => "set_projection_angle",

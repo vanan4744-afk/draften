@@ -64,3 +64,62 @@ pub enum ProjectionAngle {
     /// Third-angle projection (ANSI / ASME).
     ThirdAngleAnsi,
 }
+
+/// Active viewport space mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutMode {
+    #[default]
+    Model,
+    Paper,
+}
+
+/// Paper space layout settings for ISO 216 A4–A0 sheets (border, title block, plot scale).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaperLayout {
+    /// Scale denominator `N` representing `1:N` (e.g. `1.0` = `1:1`, `2.0` = `1:2`, `5.0` = `1:5`).
+    #[serde(default = "default_scale_denom")]
+    pub scale_denom: f64,
+    #[serde(default)]
+    pub viewport_center_mm: dc_math::Point2,
+    #[serde(default = "default_true")]
+    pub show_border: bool,
+    #[serde(default = "default_true")]
+    pub show_title_block: bool,
+    #[serde(default)]
+    pub drawn_by: String,
+    #[serde(default = "default_drawing_no")]
+    pub drawing_no: String,
+    #[serde(default = "default_revision")]
+    pub revision: String,
+}
+
+fn default_scale_denom() -> f64 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_drawing_no() -> String {
+    "DRF-001".to_owned()
+}
+
+fn default_revision() -> String {
+    "R0".to_owned()
+}
+
+impl Default for PaperLayout {
+    fn default() -> Self {
+        Self {
+            scale_denom: 1.0,
+            viewport_center_mm: dc_math::Point2::ORIGIN,
+            show_border: true,
+            show_title_block: true,
+            drawn_by: "Draften User".to_owned(),
+            drawing_no: default_drawing_no(),
+            revision: default_revision(),
+        }
+    }
+}

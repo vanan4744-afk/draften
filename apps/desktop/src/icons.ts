@@ -104,6 +104,30 @@ export const ICON_PATHS: Record<string, string> = {
     '<path d="M5 19V5M5 19h14"/><rect x="5" y="15" width="4" height="4"/>',
   polar:
     '<path d="M5 19h14M5 19L15 5"/><path d="M11 19a6 6 0 0 0-2.5-4.9"/>',
+  dimLinear:
+    '<line x1="4" y1="7" x2="4" y2="19"/><line x1="20" y1="7" x2="20" y2="19"/><line x1="4" y1="12" x2="20" y2="12"/><polyline points="7,9.5 4,12 7,14.5"/><polyline points="17,9.5 20,12 17,14.5"/>',
+  dimRadius:
+    '<circle cx="10" cy="14" r="6"/><line x1="10" y1="14" x2="18.5" y2="5.5"/><polyline points="14.5,5.5 18.5,5.5 18.5,9.5"/>',
+  dimAngular:
+    '<path d="M5 19h15M5 19L16 5"/><path d="M13 19a8 8 0 0 0-3-6.2"/>',
+  text:
+    '<path d="M5 6h14M12 6v13M8.5 19h7"/>',
+  leader:
+    '<polyline points="4,18 11,9 20,9"/><polyline points="5.5,14 4,18 8,16.5"/>',
+  hatch:
+    '<rect x="4" y="4" width="16" height="16"/><line x1="4" y1="10" x2="10" y2="4"/><line x1="4" y1="17" x2="17" y2="4"/><line x1="8" y1="20" x2="20" y2="8"/><line x1="15" y1="20" x2="20" y2="15"/>',
+  block:
+    '<rect x="4" y="4" width="16" height="16" stroke-dasharray="2.5 2"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="6" x2="12" y2="18"/><line x1="6" y1="12" x2="18" y2="12"/>',
+  paperLayout:
+    '<rect x="3" y="5" width="18" height="14" rx="1"/><rect x="5" y="7" width="14" height="10"/><rect x="12" y="13" width="7" height="4"/>',
+  eye:
+    '<path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/>',
+  eyeOff:
+    '<path d="M3 3l18 18"/><path d="M10.6 6.2A10 10 0 0 1 22 12s-1.5 2.4-4 4.1"/><path d="M6.6 6.6C4 8.3 2 12 2 12s3.8 6 10 6c1.5 0 2.9-.3 4.2-.8"/>',
+  lock:
+    '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  unlock:
+    '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 7.6-1.6"/>',
 };
 
 export function renderIcon(name: keyof typeof ICON_PATHS, role: IconRole = 'mono', size = 20): string {

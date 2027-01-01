@@ -161,11 +161,14 @@ pub fn migrate_scene_bytes(
                 paper_size: PaperSize::A3,
                 paper_orientation: PaperOrientation::Landscape,
                 projection_angle: ProjectionAngle::FirstAngleIsoSni,
+                layout_mode: dc_doc::LayoutMode::default(),
+                paper_layout: dc_doc::PaperLayout::default(),
             },
             origin: FloatingOrigin::default(),
             active_layer_id,
             layers,
             entities: legacy.entities,
+            blocks: std::collections::BTreeMap::new(),
         };
         return Ok((doc, Some(0)));
     }

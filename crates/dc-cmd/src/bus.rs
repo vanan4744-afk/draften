@@ -10,8 +10,8 @@ use crate::modify::{
     compute_trim_line, ModifyError,
 };
 use dc_doc::{
-    DocError, Document, Entity, EntityId, EntityKind, Layer, LayerId, PaperOrientation, PaperSize,
-    ProjectionAngle,
+    BlockDef, BlockId, DocError, Document, Entity, EntityId, EntityKind, Layer, LayerId,
+    LayoutMode, PaperLayout, PaperOrientation, PaperSize, ProjectionAngle,
 };
 use dc_math::{DisplayUnit, FloatingOrigin};
 use thiserror::Error;
@@ -51,6 +51,12 @@ enum InverseAction {
     RestoreEntity(Entity),
     Batch(Vec<InverseAction>),
     RemoveLayer(LayerId),
+    RestoreLayer(Layer),
+    RestoreActiveLayer(LayerId),
+    RemoveBlock(BlockId),
+    RestoreBlock(BlockDef),
+    RestoreLayoutMode(LayoutMode),
+    RestorePaperLayout(PaperLayout),
     RestoreDisplayUnit(DisplayUnit),
     RestorePaper {
         size: PaperSize,
@@ -600,10 +606,115 @@ fn apply_payload(
             name,
             color,
             lineweight_mm,
+            linetype,
         } => {
-            let layer = doc.create_layer_raw(*id, name.clone(), *color, *lineweight_mm)?;
+            let layer =
+                doc.create_layer_raw(*id, name.clone(), *color, *lineweight_mm, *linetype)?;
             created_layer = Some(layer.id);
             InverseAction::RemoveLayer(layer.id)
+        }
+        CommandPayload::UpdateLayer {
+            id,
+            name,
+            color,
+            visible,
+            locked,
+            lineweight_mm,
+            linetype,
+        } => {
+            let mut layer = doc.get_layer(*id).ok_or(DocError::LayerNotFound)?.clone();
+            if let Some(n) = name {
+                let trimmed = n.trim();
+                if !trimmed.is_empty()
+                    && trimmed != layer.name
+                    && doc
+                        .layers
+                        .values()
+                        .any(|l| l.name == trimmed && l.id != *id)
+                {
+                    return Err(DocError::DuplicateLayerName(trimmed.to_owned()).into());
+                }
+                if !trimmed.is_empty() {
+                    layer.name = trimmed.to_owned();
+                }
+            }
+            if let Some(c) = color {
+                layer.color = *c;
+            }
+            if let Some(v) = visible {
+                layer.visible = *v;
+            }
+            if let Some(l) = locked {
+                layer.locked = *l;
+            }
+            if let Some(lw) = lineweight_mm {
+                if lw.is_finite() && *lw >= 0.05 {
+                    layer.lineweight_mm = *lw;
+                }
+            }
+            if let Some(lt) = linetype {
+                layer.linetype = *lt;
+            }
+            let prev = doc.replace_layer_raw(layer)?;
+            InverseAction::RestoreLayer(prev)
+        }
+        CommandPayload::DeleteLayer { id } => {
+            let removed = doc.remove_layer_raw(*id)?;
+            InverseAction::RestoreLayer(removed)
+        }
+        CommandPayload::SetActiveLayer { id } => {
+            let prev = doc.set_active_layer_raw(*id)?;
+            InverseAction::RestoreActiveLayer(prev)
+        }
+        CommandPayload::DefineBlock { block } => {
+            let prev = doc.upsert_block_raw(block.clone())?;
+            match prev {
+                Some(old) => InverseAction::RestoreBlock(old),
+                None => InverseAction::RemoveBlock(block.id),
+            }
+        }
+        CommandPayload::DeleteBlock { id } => {
+            let removed = doc.remove_block_raw(*id)?;
+            InverseAction::RestoreBlock(removed)
+        }
+        CommandPayload::InsertBlockRef {
+            id,
+            block_id,
+            layer_id,
+            position,
+            scale,
+            rotation_rad,
+        } => {
+            let target_layer = layer_id.unwrap_or(doc.active_layer_id);
+            let entity = doc.insert_entity_raw(
+                *id,
+                target_layer,
+                EntityKind::BlockRef {
+                    block_id: *block_id,
+                    position: *position,
+                    scale: *scale,
+                    rotation_rad: *rotation_rad,
+                },
+                None,
+            )?;
+            created_entity = Some(entity.id);
+            InverseAction::RemoveEntity(entity.id)
+        }
+        CommandPayload::SetLayoutMode { mode } => {
+            let prev = doc.metadata.layout_mode;
+            doc.metadata.layout_mode = *mode;
+            doc.touch();
+            InverseAction::RestoreLayoutMode(prev)
+        }
+        CommandPayload::SetPaperLayout { layout } => {
+            let prev = doc.metadata.paper_layout.clone();
+            let mut next = layout.clone();
+            if !next.scale_denom.is_finite() || next.scale_denom <= 0.0 {
+                next.scale_denom = 1.0;
+            }
+            doc.metadata.paper_layout = next;
+            doc.touch();
+            InverseAction::RestorePaperLayout(prev)
         }
         CommandPayload::SetDisplayUnit { unit } => {
             let prev = doc.metadata.display_unit;
@@ -664,6 +775,29 @@ fn apply_inverse(doc: &mut Document, inverse: &InverseAction) -> Result<(), Comm
         }
         InverseAction::RemoveLayer(id) => {
             let _layer: Layer = doc.remove_layer_raw(*id)?;
+        }
+        InverseAction::RestoreLayer(layer) => {
+            doc.layers.insert(layer.id, layer.clone());
+            doc.touch();
+        }
+        InverseAction::RestoreActiveLayer(id) => {
+            doc.active_layer_id = *id;
+            doc.touch();
+        }
+        InverseAction::RemoveBlock(id) => {
+            let _ = doc.remove_block_raw(*id)?;
+        }
+        InverseAction::RestoreBlock(block) => {
+            doc.blocks.insert(block.id, block.clone());
+            doc.touch();
+        }
+        InverseAction::RestoreLayoutMode(mode) => {
+            doc.metadata.layout_mode = *mode;
+            doc.touch();
+        }
+        InverseAction::RestorePaperLayout(layout) => {
+            doc.metadata.paper_layout = layout.clone();
+            doc.touch();
         }
         InverseAction::RestoreDisplayUnit(unit) => {
             doc.metadata.display_unit = *unit;

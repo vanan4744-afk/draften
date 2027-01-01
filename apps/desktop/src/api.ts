@@ -332,4 +332,129 @@ export const draftenApi = {
       },
     );
   },
+
+  async createLayer(
+    name: string,
+    color: { r: number; g: number; b: number; a: number },
+    lineweightMm = 0.25,
+    linetype = 'continuous',
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'create_layer', name, color, lineweight_mm: lineweightMm, linetype }, source, `+ Layer ${name}`),
+      ),
+    });
+    return res.state;
+  },
+
+  async updateLayer(
+    id: string,
+    patch: {
+      name?: string;
+      color?: { r: number; g: number; b: number; a: number };
+      visible?: boolean;
+      locked?: boolean;
+      lineweight_mm?: number;
+      linetype?: string;
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope({ cmd: 'update_layer', id, ...patch }, source, 'Update layer'),
+      ),
+    });
+    return res.state;
+  },
+
+  async deleteLayer(id: string, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'delete_layer', id }, source, 'Delete layer')),
+    });
+    return res.state;
+  },
+
+  async setActiveLayer(id: string, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'set_active_layer', id }, source, 'Switch layer')),
+    });
+    return res.state;
+  },
+
+  async defineBlock(
+    block: {
+      id: string;
+      name: string;
+      base_point: { x: number; y: number };
+      entities: Record<string, unknown>[];
+      description?: string;
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'define_block', block }, source, `Block ${block.name}`)),
+    });
+    return res.state;
+  },
+
+  async deleteBlock(id: string, source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'delete_block', id }, source, 'Delete block')),
+    });
+    return res.state;
+  },
+
+  async insertBlockRef(
+    blockId: string,
+    position: { x: number; y: number },
+    scale = 1.0,
+    rotationRad = 0.0,
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(
+        makeEnvelope(
+          { cmd: 'insert_block_ref', block_id: blockId, layer_id: null, position, scale, rotation_rad: rotationRad },
+          source,
+          `Insert block (${position.x.toFixed(0)},${position.y.toFixed(0)})`,
+        ),
+      ),
+    });
+    return res.state;
+  },
+
+  async setLayoutMode(mode: 'model' | 'paper', source = 'ui'): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'set_layout_mode', mode }, source, `Layout → ${mode}`)),
+    });
+    return res.state;
+  },
+
+  async setPaperLayout(
+    layout: {
+      scale_denom: number;
+      viewport_center_mm: { x: number; y: number };
+      show_border: boolean;
+      show_title_block: boolean;
+      drawn_by: string;
+      drawing_no: string;
+      revision: string;
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    const res = await requestJson<{ state: ServerState }>('/api/execute', {
+      method: 'POST',
+      body: JSON.stringify(makeEnvelope({ cmd: 'set_paper_layout', layout }, source, `Scale 1:${layout.scale_denom}`)),
+    });
+    return res.state;
+  },
 };

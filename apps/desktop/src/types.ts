@@ -53,6 +53,29 @@ export interface ColorRgba {
   a: number;
 }
 
+export type LineType = 'continuous' | 'dashed' | 'dash_dot' | 'dotted' | 'center' | 'hidden';
+export type HatchPattern = 'diagonal' | 'cross' | 'horizontal' | 'vertical' | 'grid';
+export type LayoutMode = 'model' | 'paper';
+export type DockTab = 'objects' | 'layers' | 'blocks';
+
+export interface PaperLayout {
+  scale_denom: number;
+  viewport_center_mm: Point2;
+  show_border: boolean;
+  show_title_block: boolean;
+  drawn_by: string;
+  drawing_no: string;
+  revision: string;
+}
+
+export interface BlockDef {
+  id: string;
+  name: string;
+  base_point: Point2;
+  entities: EntityKind[];
+  description?: string;
+}
+
 export interface Layer {
   id: string;
   name: string;
@@ -60,6 +83,7 @@ export interface Layer {
   visible: boolean;
   locked: boolean;
   lineweight_mm: number;
+  linetype?: LineType;
 }
 
 export interface RationaleNote {
@@ -75,7 +99,14 @@ export type EntityKind =
   | { type: 'arc2_d'; center: Point2; radius_mm: number; start_angle_rad: number; end_angle_rad: number }
   | { type: 'ellipse2_d'; center: Point2; rx_mm: number; ry_mm: number; rotation_rad: number }
   | { type: 'polygon2_d'; center: Point2; radius_mm: number; sides: number; rotation_rad: number }
-  | { type: 'spline2_d'; control_points: Point2[]; closed: boolean };
+  | { type: 'spline2_d'; control_points: Point2[]; closed: boolean }
+  | { type: 'dimension_linear'; p1: Point2; p2: Point2; offset_mm: number; text_override?: string }
+  | { type: 'dimension_radius'; center: Point2; radius_mm: number; angle_rad: number; is_diameter: boolean; text_override?: string }
+  | { type: 'dimension_angular'; vertex: Point2; p1: Point2; p2: Point2; radius_mm: number; text_override?: string }
+  | { type: 'text2_d'; position: Point2; text: string; height_mm: number; rotation_rad: number }
+  | { type: 'leader2_d'; points: Point2[]; text: string; height_mm: number }
+  | { type: 'hatch2_d'; boundary: Point2[]; pattern: HatchPattern; spacing_mm: number; angle_rad: number }
+  | { type: 'block_ref'; block_id: string; position: Point2; scale: number; rotation_rad: number };
 
 export interface Entity {
   id: string;
@@ -94,6 +125,8 @@ export interface DocumentMetadata {
   paper_size: PaperSize;
   paper_orientation: PaperOrientation;
   projection_angle: ProjectionAngle;
+  layout_mode?: LayoutMode;
+  paper_layout?: PaperLayout;
 }
 
 export interface DocumentModel {
@@ -102,6 +135,7 @@ export interface DocumentModel {
   active_layer_id: string;
   layers: Record<string, Layer>;
   entities: Record<string, Entity>;
+  blocks?: Record<string, BlockDef>;
 }
 
 export interface RenderSegment {
@@ -110,11 +144,22 @@ export interface RenderSegment {
   end_gpu: [number, number, number];
   color: ColorRgba;
   lineweight_mm: number;
+  linetype?: LineType;
+}
+
+export interface RenderText {
+  entity_id: string;
+  position_gpu: [number, number, number];
+  text: string;
+  height_mm: number;
+  rotation_rad: number;
+  color: ColorRgba;
 }
 
 export interface RenderScene {
   origin_offset_mm: Point3;
   segments: RenderSegment[];
+  texts?: RenderText[];
   total_entities: number;
   visible_entities: number;
 }

@@ -60,6 +60,29 @@ impl Default for ColorRgba {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineType {
+    #[default]
+    Continuous,
+    Dashed,
+    DashDot,
+    Dotted,
+    Center,
+    Hidden,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HatchPattern {
+    #[default]
+    Diagonal,
+    Cross,
+    Horizontal,
+    Vertical,
+    Grid,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
     pub id: LayerId,
@@ -68,6 +91,8 @@ pub struct Layer {
     pub visible: bool,
     pub locked: bool,
     pub lineweight_mm: f64,
+    #[serde(default)]
+    pub linetype: LineType,
 }
 
 impl Layer {
@@ -79,6 +104,7 @@ impl Layer {
             visible: true,
             locked: false,
             lineweight_mm: 0.25,
+            linetype: LineType::Continuous,
         }
     }
 }
@@ -103,6 +129,14 @@ pub enum GeometryError {
     DegenerateMirrorAxis,
     #[error("scale factor must be finite and non-zero (got {0})")]
     InvalidScaleFactor(f64),
+    #[error("hatch requires at least 3 boundary points and positive spacing")]
+    InvalidHatch,
+    #[error("text annotation must be non-empty with positive height")]
+    InvalidText,
+    #[error("leader requires at least 2 points and positive text height")]
+    InvalidLeader,
+    #[error("dimension requires finite geometry and non-zero span")]
+    InvalidDimension,
 }
 
 /// Core 2D geometric entities stored in internal millimeters (`f64`).
@@ -148,6 +182,63 @@ pub enum EntityKind {
         #[serde(default)]
         closed: bool,
     },
+    DimensionLinear {
+        p1: Point2,
+        p2: Point2,
+        offset_mm: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_override: Option<String>,
+    },
+    DimensionRadius {
+        center: Point2,
+        radius_mm: f64,
+        #[serde(default)]
+        angle_rad: f64,
+        #[serde(default)]
+        is_diameter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_override: Option<String>,
+    },
+    DimensionAngular {
+        vertex: Point2,
+        p1: Point2,
+        p2: Point2,
+        radius_mm: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_override: Option<String>,
+    },
+    Text2D {
+        position: Point2,
+        text: String,
+        height_mm: f64,
+        #[serde(default)]
+        rotation_rad: f64,
+    },
+    Leader2D {
+        points: Vec<Point2>,
+        text: String,
+        height_mm: f64,
+    },
+    Hatch2D {
+        boundary: Vec<Point2>,
+        #[serde(default)]
+        pattern: HatchPattern,
+        spacing_mm: f64,
+        #[serde(default)]
+        angle_rad: f64,
+    },
+    BlockRef {
+        block_id: crate::block::BlockId,
+        position: Point2,
+        #[serde(default = "default_unit_scale")]
+        scale: f64,
+        #[serde(default)]
+        rotation_rad: f64,
+    },
+}
+
+fn default_unit_scale() -> f64 {
+    1.0
 }
 
 impl EntityKind {
@@ -160,6 +251,13 @@ impl EntityKind {
             Self::Ellipse2D { .. } => "ellipse_2d",
             Self::Polygon2D { .. } => "polygon_2d",
             Self::Spline2D { .. } => "spline_2d",
+            Self::DimensionLinear { .. } => "dimension_linear",
+            Self::DimensionRadius { .. } => "dimension_radius",
+            Self::DimensionAngular { .. } => "dimension_angular",
+            Self::Text2D { .. } => "text_2d",
+            Self::Leader2D { .. } => "leader_2d",
+            Self::Hatch2D { .. } => "hatch_2d",
+            Self::BlockRef { .. } => "block_ref",
         }
     }
 
@@ -264,6 +362,112 @@ impl EntityKind {
                 }
                 Ok(())
             }
+            Self::DimensionLinear {
+                p1, p2, offset_mm, ..
+            } => {
+                if !p1.is_finite() || !p2.is_finite() || !offset_mm.is_finite() {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                if is_zero_linear(p1.distance_to(*p2)) {
+                    return Err(GeometryError::InvalidDimension);
+                }
+                Ok(())
+            }
+            Self::DimensionRadius {
+                center,
+                radius_mm,
+                angle_rad,
+                ..
+            } => {
+                if !center.is_finite() || !radius_mm.is_finite() || !angle_rad.is_finite() {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                if *radius_mm <= 0.0 || approx_eq(*radius_mm, 0.0) {
+                    return Err(GeometryError::InvalidRadius(*radius_mm));
+                }
+                Ok(())
+            }
+            Self::DimensionAngular {
+                vertex,
+                p1,
+                p2,
+                radius_mm,
+                ..
+            } => {
+                if !vertex.is_finite()
+                    || !p1.is_finite()
+                    || !p2.is_finite()
+                    || !radius_mm.is_finite()
+                {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                if *radius_mm <= 0.0
+                    || is_zero_linear(vertex.distance_to(*p1))
+                    || is_zero_linear(vertex.distance_to(*p2))
+                {
+                    return Err(GeometryError::InvalidDimension);
+                }
+                Ok(())
+            }
+            Self::Text2D {
+                position,
+                text,
+                height_mm,
+                rotation_rad,
+            } => {
+                if !position.is_finite() || !height_mm.is_finite() || !rotation_rad.is_finite() {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                if text.trim().is_empty() || *height_mm <= 0.0 {
+                    return Err(GeometryError::InvalidText);
+                }
+                Ok(())
+            }
+            Self::Leader2D {
+                points,
+                text,
+                height_mm,
+            } => {
+                if points.len() < 2
+                    || text.trim().is_empty()
+                    || !height_mm.is_finite()
+                    || *height_mm <= 0.0
+                {
+                    return Err(GeometryError::InvalidLeader);
+                }
+                if points.iter().any(|p| !p.is_finite()) {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                Ok(())
+            }
+            Self::Hatch2D {
+                boundary,
+                spacing_mm,
+                angle_rad,
+                ..
+            } => {
+                if boundary.len() < 3 || !spacing_mm.is_finite() || *spacing_mm <= 0.0 {
+                    return Err(GeometryError::InvalidHatch);
+                }
+                if !angle_rad.is_finite() || boundary.iter().any(|p| !p.is_finite()) {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                Ok(())
+            }
+            Self::BlockRef {
+                position,
+                scale,
+                rotation_rad,
+                ..
+            } => {
+                if !position.is_finite() || !scale.is_finite() || !rotation_rad.is_finite() {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                if *scale <= 0.0 || approx_eq(*scale, 0.0) {
+                    return Err(GeometryError::InvalidScaleFactor(*scale));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -272,6 +476,9 @@ impl EntityKind {
             Self::Line2D { start, end } => BBox2::from_points(*start, *end),
             Self::Circle2D { center, radius_mm }
             | Self::Arc2D {
+                center, radius_mm, ..
+            }
+            | Self::DimensionRadius {
                 center, radius_mm, ..
             } => BBox2 {
                 min: Point2 {
@@ -283,6 +490,28 @@ impl EntityKind {
                     y: center.y + radius_mm,
                 },
             },
+            Self::DimensionLinear { p1, p2, .. } => BBox2::from_points(*p1, *p2),
+            Self::DimensionAngular { vertex, p1, p2, .. } => {
+                let mut bb = BBox2::from_points(*vertex, *p1);
+                bb.expand(*p2);
+                bb
+            }
+            Self::Text2D {
+                position,
+                height_mm,
+                text,
+                ..
+            } => {
+                let w = (text.len() as f64) * height_mm * 0.6;
+                BBox2::from_points(
+                    *position,
+                    Point2 {
+                        x: position.x + w,
+                        y: position.y + height_mm,
+                    },
+                )
+            }
+            Self::BlockRef { position, .. } => BBox2::from_points(*position, *position),
             Self::Ellipse2D {
                 center,
                 rx_mm,
@@ -319,6 +548,10 @@ impl EntityKind {
             | Self::Spline2D {
                 control_points: points,
                 ..
+            }
+            | Self::Leader2D { points, .. }
+            | Self::Hatch2D {
+                boundary: points, ..
             } => {
                 let first = points.first().copied().unwrap_or(Point2::ORIGIN);
                 let mut bb = BBox2::from_points(first, first);
@@ -394,6 +627,91 @@ impl EntityKind {
                     .collect(),
                 closed: *closed,
             },
+            Self::DimensionLinear {
+                p1,
+                p2,
+                offset_mm,
+                text_override,
+            } => Self::DimensionLinear {
+                p1: dc_math::translate_point(*p1, dx_mm, dy_mm),
+                p2: dc_math::translate_point(*p2, dx_mm, dy_mm),
+                offset_mm: *offset_mm,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionRadius {
+                center,
+                radius_mm,
+                angle_rad,
+                is_diameter,
+                text_override,
+            } => Self::DimensionRadius {
+                center: dc_math::translate_point(*center, dx_mm, dy_mm),
+                radius_mm: *radius_mm,
+                angle_rad: *angle_rad,
+                is_diameter: *is_diameter,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionAngular {
+                vertex,
+                p1,
+                p2,
+                radius_mm,
+                text_override,
+            } => Self::DimensionAngular {
+                vertex: dc_math::translate_point(*vertex, dx_mm, dy_mm),
+                p1: dc_math::translate_point(*p1, dx_mm, dy_mm),
+                p2: dc_math::translate_point(*p2, dx_mm, dy_mm),
+                radius_mm: *radius_mm,
+                text_override: text_override.clone(),
+            },
+            Self::Text2D {
+                position,
+                text,
+                height_mm,
+                rotation_rad,
+            } => Self::Text2D {
+                position: dc_math::translate_point(*position, dx_mm, dy_mm),
+                text: text.clone(),
+                height_mm: *height_mm,
+                rotation_rad: *rotation_rad,
+            },
+            Self::Leader2D {
+                points,
+                text,
+                height_mm,
+            } => Self::Leader2D {
+                points: points
+                    .iter()
+                    .map(|p| dc_math::translate_point(*p, dx_mm, dy_mm))
+                    .collect(),
+                text: text.clone(),
+                height_mm: *height_mm,
+            },
+            Self::Hatch2D {
+                boundary,
+                pattern,
+                spacing_mm,
+                angle_rad,
+            } => Self::Hatch2D {
+                boundary: boundary
+                    .iter()
+                    .map(|p| dc_math::translate_point(*p, dx_mm, dy_mm))
+                    .collect(),
+                pattern: *pattern,
+                spacing_mm: *spacing_mm,
+                angle_rad: *angle_rad,
+            },
+            Self::BlockRef {
+                block_id,
+                position,
+                scale,
+                rotation_rad,
+            } => Self::BlockRef {
+                block_id: *block_id,
+                position: dc_math::translate_point(*position, dx_mm, dy_mm),
+                scale: *scale,
+                rotation_rad: *rotation_rad,
+            },
         };
         next.validate()?;
         Ok(next)
@@ -462,6 +780,91 @@ impl EntityKind {
                     .map(|p| dc_math::rotate_point(*p, pivot, angle_rad))
                     .collect(),
                 closed: *closed,
+            },
+            Self::DimensionLinear {
+                p1,
+                p2,
+                offset_mm,
+                text_override,
+            } => Self::DimensionLinear {
+                p1: dc_math::rotate_point(*p1, pivot, angle_rad),
+                p2: dc_math::rotate_point(*p2, pivot, angle_rad),
+                offset_mm: *offset_mm,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionRadius {
+                center,
+                radius_mm,
+                angle_rad: dim_ang,
+                is_diameter,
+                text_override,
+            } => Self::DimensionRadius {
+                center: dc_math::rotate_point(*center, pivot, angle_rad),
+                radius_mm: *radius_mm,
+                angle_rad: dc_math::normalize_angle(*dim_ang + angle_rad),
+                is_diameter: *is_diameter,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionAngular {
+                vertex,
+                p1,
+                p2,
+                radius_mm,
+                text_override,
+            } => Self::DimensionAngular {
+                vertex: dc_math::rotate_point(*vertex, pivot, angle_rad),
+                p1: dc_math::rotate_point(*p1, pivot, angle_rad),
+                p2: dc_math::rotate_point(*p2, pivot, angle_rad),
+                radius_mm: *radius_mm,
+                text_override: text_override.clone(),
+            },
+            Self::Text2D {
+                position,
+                text,
+                height_mm,
+                rotation_rad,
+            } => Self::Text2D {
+                position: dc_math::rotate_point(*position, pivot, angle_rad),
+                text: text.clone(),
+                height_mm: *height_mm,
+                rotation_rad: dc_math::normalize_angle(*rotation_rad + angle_rad),
+            },
+            Self::Leader2D {
+                points,
+                text,
+                height_mm,
+            } => Self::Leader2D {
+                points: points
+                    .iter()
+                    .map(|p| dc_math::rotate_point(*p, pivot, angle_rad))
+                    .collect(),
+                text: text.clone(),
+                height_mm: *height_mm,
+            },
+            Self::Hatch2D {
+                boundary,
+                pattern,
+                spacing_mm,
+                angle_rad: hatch_ang,
+            } => Self::Hatch2D {
+                boundary: boundary
+                    .iter()
+                    .map(|p| dc_math::rotate_point(*p, pivot, angle_rad))
+                    .collect(),
+                pattern: *pattern,
+                spacing_mm: *spacing_mm,
+                angle_rad: dc_math::normalize_angle(*hatch_ang + angle_rad),
+            },
+            Self::BlockRef {
+                block_id,
+                position,
+                scale,
+                rotation_rad,
+            } => Self::BlockRef {
+                block_id: *block_id,
+                position: dc_math::rotate_point(*position, pivot, angle_rad),
+                scale: *scale,
+                rotation_rad: dc_math::normalize_angle(*rotation_rad + angle_rad),
             },
         };
         next.validate()?;
@@ -534,6 +937,91 @@ impl EntityKind {
                     .map(|p| dc_math::scale_point(*p, pivot, factor))
                     .collect(),
                 closed: *closed,
+            },
+            Self::DimensionLinear {
+                p1,
+                p2,
+                offset_mm,
+                text_override,
+            } => Self::DimensionLinear {
+                p1: dc_math::scale_point(*p1, pivot, factor),
+                p2: dc_math::scale_point(*p2, pivot, factor),
+                offset_mm: *offset_mm * factor,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionRadius {
+                center,
+                radius_mm,
+                angle_rad,
+                is_diameter,
+                text_override,
+            } => Self::DimensionRadius {
+                center: dc_math::scale_point(*center, pivot, factor),
+                radius_mm: *radius_mm * factor,
+                angle_rad: *angle_rad,
+                is_diameter: *is_diameter,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionAngular {
+                vertex,
+                p1,
+                p2,
+                radius_mm,
+                text_override,
+            } => Self::DimensionAngular {
+                vertex: dc_math::scale_point(*vertex, pivot, factor),
+                p1: dc_math::scale_point(*p1, pivot, factor),
+                p2: dc_math::scale_point(*p2, pivot, factor),
+                radius_mm: *radius_mm * factor,
+                text_override: text_override.clone(),
+            },
+            Self::Text2D {
+                position,
+                text,
+                height_mm,
+                rotation_rad,
+            } => Self::Text2D {
+                position: dc_math::scale_point(*position, pivot, factor),
+                text: text.clone(),
+                height_mm: *height_mm * factor,
+                rotation_rad: *rotation_rad,
+            },
+            Self::Leader2D {
+                points,
+                text,
+                height_mm,
+            } => Self::Leader2D {
+                points: points
+                    .iter()
+                    .map(|p| dc_math::scale_point(*p, pivot, factor))
+                    .collect(),
+                text: text.clone(),
+                height_mm: *height_mm * factor,
+            },
+            Self::Hatch2D {
+                boundary,
+                pattern,
+                spacing_mm,
+                angle_rad,
+            } => Self::Hatch2D {
+                boundary: boundary
+                    .iter()
+                    .map(|p| dc_math::scale_point(*p, pivot, factor))
+                    .collect(),
+                pattern: *pattern,
+                spacing_mm: *spacing_mm * factor,
+                angle_rad: *angle_rad,
+            },
+            Self::BlockRef {
+                block_id,
+                position,
+                scale,
+                rotation_rad,
+            } => Self::BlockRef {
+                block_id: *block_id,
+                position: dc_math::scale_point(*position, pivot, factor),
+                scale: *scale * factor,
+                rotation_rad: *rotation_rad,
             },
         };
         next.validate()?;
@@ -620,6 +1108,97 @@ impl EntityKind {
                     closed: *closed,
                 }
             }
+            Self::DimensionLinear {
+                p1,
+                p2,
+                offset_mm,
+                text_override,
+            } => Self::DimensionLinear {
+                p1: mirror_pt(*p1)?,
+                p2: mirror_pt(*p2)?,
+                offset_mm: -*offset_mm,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionRadius {
+                center,
+                radius_mm,
+                angle_rad,
+                is_diameter,
+                text_override,
+            } => Self::DimensionRadius {
+                center: mirror_pt(*center)?,
+                radius_mm: *radius_mm,
+                angle_rad: dc_math::normalize_angle(2.0 * axis_angle - *angle_rad),
+                is_diameter: *is_diameter,
+                text_override: text_override.clone(),
+            },
+            Self::DimensionAngular {
+                vertex,
+                p1,
+                p2,
+                radius_mm,
+                text_override,
+            } => Self::DimensionAngular {
+                vertex: mirror_pt(*vertex)?,
+                p1: mirror_pt(*p1)?,
+                p2: mirror_pt(*p2)?,
+                radius_mm: *radius_mm,
+                text_override: text_override.clone(),
+            },
+            Self::Text2D {
+                position,
+                text,
+                height_mm,
+                rotation_rad,
+            } => Self::Text2D {
+                position: mirror_pt(*position)?,
+                text: text.clone(),
+                height_mm: *height_mm,
+                rotation_rad: *rotation_rad,
+            },
+            Self::Leader2D {
+                points,
+                text,
+                height_mm,
+            } => {
+                let mut pts = Vec::with_capacity(points.len());
+                for p in points {
+                    pts.push(mirror_pt(*p)?);
+                }
+                Self::Leader2D {
+                    points: pts,
+                    text: text.clone(),
+                    height_mm: *height_mm,
+                }
+            }
+            Self::Hatch2D {
+                boundary,
+                pattern,
+                spacing_mm,
+                angle_rad,
+            } => {
+                let mut pts = Vec::with_capacity(boundary.len());
+                for p in boundary {
+                    pts.push(mirror_pt(*p)?);
+                }
+                Self::Hatch2D {
+                    boundary: pts,
+                    pattern: *pattern,
+                    spacing_mm: *spacing_mm,
+                    angle_rad: dc_math::normalize_angle(2.0 * axis_angle - *angle_rad),
+                }
+            }
+            Self::BlockRef {
+                block_id,
+                position,
+                scale,
+                rotation_rad,
+            } => Self::BlockRef {
+                block_id: *block_id,
+                position: mirror_pt(*position)?,
+                scale: *scale,
+                rotation_rad: dc_math::normalize_angle(2.0 * axis_angle - *rotation_rad),
+            },
         };
         next.validate()?;
         Ok(next)

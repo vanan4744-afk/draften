@@ -48,14 +48,14 @@
 | F-102 | Lingkaran, busur (arc), elips, poligon, spline (NURBS 2D) | 2A | sebagian | Lingkaran, Arc, Elips, Poligon beraturan, & Spline Catmull-Rom teruji di E2E; bobot/knot *NURBS rasional* belum |
 | F-103 | Object snap lengkap (endpoint, midpoint, center, quadrant, intersection, tangent, perpendicular, nearest, grid) & ortho/polar tracking | 2A | sebagian | `Endpoint`, `Midpoint`, `Center`, `Quadrant`, `Intersection`, `Nearest`, Grid Snap + `Ortho (F8)` & `Polar (F10)` teruji via `/api/snap` & UI; *tangent*/*perpendicular* snap belum |
 | F-104 | Alat modifikasi: move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer, break, join, array | 2A | sebagian | 10 tool (`move`, `copy`, `rotate`, `scale`, `mirror`, `offset`, `trim`, `extend`, `fillet`, `chamfer`) teruji via Command Bus + Undo/Redo atomik; `break`, `join`, `array` belum |
-| F-105 | Manajemen layer (warna, tipe garis, ketebalan, lock, freeze, hide, filter, group) | 2 | belum | |
-| F-106 | Blok & blok berparameter/dinamis, atribut, referensi eksternal (XRef) | 2 | belum | |
-| F-107 | Dimensi lengkap (linear, aligned, angular, radius, diameter, ordinate, leader, baseline, chain) & dimension style | 2 | belum | ISO/SNI/ANSI |
-| F-108 | Anotasi: teks tunggal/paragraf, tabel, simbol teknik, revisi cloud | 2 | belum | |
-| F-109 | Hatch, pola gradien, pengisian batas otomatis & deteksi island | 2 | belum | |
-| F-110 | Model space & Paper space/Layout (kertas A4–A0, viewport berskala, title block) | 2 | belum | |
+| F-105 | Manajemen layer (warna, tipe garis, ketebalan, lock, freeze, hide, filter, group) | 2B | sebagian | Tambah, hapus, aktif, warna, tebal, 6 tipe garis (`continuous`..`hidden`), sembunyi/tampil, kunci/buka via Command Bus & tab `Layer` teruji; *freeze/filter/group* belum |
+| F-106 | Blok & blok berparameter/dinamis, atribut, referensi eksternal (XRef) | 2B | sebagian | Definisi & sisip `BlockRef` reusable (posisi/skala/rotasi) + kelola di tab `Blok` & CLI teruji (`BautM10` ×3); *dynamic parameter, atribut teks, & XRef* belum |
+| F-107 | Dimensi lengkap (linear, aligned, angular, radius, diameter, ordinate, leader, baseline, chain) & dimension style | 2B | sebagian | `linear`, `radius`, `diameter Ø`, `angular °`, & `leader` bergaya ISO/SNI + konversi unit teruji; *ordinate/baseline/chain* & *dimension style manager* belum |
+| F-108 | Anotasi: teks tunggal/paragraf, tabel, simbol teknik, revisi cloud | 2B | sebagian | `Text2D` & `Leader2D` teruji di Model/Paper space; *paragraf multi-baris, tabel, simbol teknik, & revisi cloud* belum |
+| F-109 | Hatch, pola gradien, pengisian batas otomatis & deteksi island | 2B | sebagian | Clipper scanline `f64` untuk 5 pola (`diagonal`, `cross`, `horizontal`, `vertical`, `grid`) + rotasi + batas aman 2.000 garis teruji; *gradient, auto boundary pick, & island* belum |
+| F-110 | Model space & Paper space/Layout (kertas A4–A0, viewport berskala, title block) | 2B | teruji | Toggle Model/Kertas, A4–A0 ISO 216, margin jilid `20 mm`, skala `1:1`/`1:2`/`1:5`/kustom, etiket ISO/SNI, & persistensi `.drf` teruji (`stage2b_paper_layout_a3.png`) |
 | F-111 | Cetak / Plot berskala & plot style (CTB/STB) | 2 | belum | Export PDF vektor |
-| F-112 | Command line penuh dengan alias, riwayat, autocomplete, & ekspresi matematika | 2 | belum | |
+| F-112 | Command line penuh dengan alias, riwayat, autocomplete, & ekspresi matematika | 2B | sebagian | Alias ID/EN, 30+ perintah 2A/2B, & riwayat ringkas teruji; *autocomplete & math expression evaluator* belum |
 | F-113 | Utilitas pembersih gambar (hapus duplikat/overlap, purge, audit) | 2 | belum | Tanpa salin kode luar |
 | F-114 | Impor & ekspor DXF (validasi ketat, batas ukuran, uji file rusak) | 2 | belum | Clean-room / MIT crate |
 | F-115 | Impor & ekspor SVG (sanitasi XSS: blok `<script>`, `on*`, URL eksternal) | 2 | belum | Aman |
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (akhir Tahap 2A): **20 / 136 fitur** berstatus `teruji`, **11 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`, `F-102`, `F-103`, `F-104`), **105 / 136** `belum` — menunggu persetujuan masuk **Tahap 2B**.*
+*Ringkasan progres saat ini (akhir Tahap 2B): **21 / 136 fitur** berstatus `teruji`, **17 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`, `F-102`, `F-103`, `F-104`, `F-105`, `F-106`, `F-107`, `F-108`, `F-109`, `F-112`), **98 / 136** `belum` — menunggu persetujuan masuk **Tahap 2C**.*

@@ -5,6 +5,10 @@ import { renderIcon } from './icons';
 import { applyThemeToDocument, DARK_THEME, LIGHT_THEME } from './themes';
 import type {
   DisplayUnit,
+  DockTab,
+  HatchPattern,
+  LayoutMode,
+  LineType,
   Locale,
   PaperSize,
   ProjectionAngle,
@@ -50,6 +54,7 @@ class DraftenApp {
   private locale: Locale = (localStorage.getItem(STORAGE_LOCALE_KEY) as Locale) || 'id';
   private uiMode: UiMode = 'full';
   private activeTab: RibbonTabId = 'home';
+  private dockTab: DockTab = 'objects';
   private activeTool: ToolId = 'select';
   private selectedEntityId: string | null = null;
   private showGrid = true;
@@ -120,14 +125,34 @@ class DraftenApp {
     if (el) el.textContent = msg;
   }
 
+  private syncViewportFromState(next: ServerState): void {
+    this.viewport?.setScene(next.render_scene);
+    this.viewport?.setDisplayUnit(next.document.metadata.display_unit);
+    this.viewport?.setPreviewActive(next.preview_active);
+    this.viewport?.setLayoutMeta({
+      mode: next.document.metadata.layout_mode ?? 'model',
+      paperDimsMm: next.paper_dimensions_mm,
+      paperSize: next.document.metadata.paper_size,
+      title: next.document.metadata.title,
+      projection: next.document.metadata.projection_angle,
+      layout: next.document.metadata.paper_layout ?? {
+        scale_denom: 1,
+        viewport_center_mm: { x: 0, y: 0 },
+        show_border: true,
+        show_title_block: true,
+        drawn_by: 'Draften User',
+        drawing_no: 'DRF-001',
+        revision: 'R0',
+      },
+    });
+  }
+
   private async bootstrapBackend(): Promise<void> {
     this.online = await draftenApi.health();
     if (this.online) {
       try {
         this.state = await draftenApi.getState();
-        this.viewport?.setScene(this.state.render_scene);
-        this.viewport?.setDisplayUnit(this.state.document.metadata.display_unit);
-        this.viewport?.setPreviewActive(this.state.preview_active);
+        this.syncViewportFromState(this.state);
         this.logMessage(
           this.locale === 'id'
             ? 'Terhubung ke inti Rust Command Bus (f64, satuan internal mm).'
@@ -145,9 +170,7 @@ class DraftenApp {
   private applyServerState(next: ServerState): void {
     this.state = next;
     this.online = true;
-    this.viewport?.setScene(next.render_scene);
-    this.viewport?.setDisplayUnit(next.document.metadata.display_unit);
-    this.viewport?.setPreviewActive(next.preview_active);
+    this.syncViewportFromState(next);
     this.refreshDynamicUi();
   }
 
@@ -784,19 +807,79 @@ class DraftenApp {
         return fullModifyPanel;
       case 'model':
         return futurePanel + viewPanel;
-      case 'annotate':
+      case 'annotate': {
+        const isId = this.locale === 'id';
+        const mode = this.state?.document.metadata.layout_mode ?? 'model';
+        const curScale = this.state?.document.metadata.paper_layout?.scale_denom ?? 1;
         return `
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn" data-act="add-dim-linear" type="button">
+                ${renderIcon('dimLinear', 'annotate')}
+                <span>${isId ? 'Dim Linear' : 'Linear'}</span>
+              </button>
+              <button class="tool-btn" data-act="add-dim-radius" type="button">
+                ${renderIcon('dimRadius', 'annotate')}
+                <span>${isId ? 'Radius (R)' : 'Radius'}</span>
+              </button>
+              <button class="tool-btn" data-act="add-dim-diam" type="button">
+                ${renderIcon('dimRadius', 'mono')}
+                <span>${isId ? 'Diameter Ø' : 'Diameter'}</span>
+              </button>
+              <button class="tool-btn" data-act="add-dim-angular" type="button">
+                ${renderIcon('dimAngular', 'mono')}
+                <span>${isId ? 'Sudut (°)' : 'Angle'}</span>
+              </button>
+              <button class="tool-btn" data-act="add-text" type="button">
+                ${renderIcon('text', 'mono')}
+                <span>${isId ? 'Teks' : 'Text'}</span>
+              </button>
+              <button class="tool-btn" data-act="add-leader" type="button">
+                ${renderIcon('leader', 'mono')}
+                <span>Leader</span>
+              </button>
+              <button class="tool-btn" data-act="add-hatch" type="button">
+                ${renderIcon('hatch', 'annotate')}
+                <span>Hatch</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Dimensi & Anotasi (ISO/SNI)' : 'Dimensions & Annotations'}</div>
+          </div>
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn ${mode === 'model' ? 'active' : ''}" data-act="layout-model" type="button">
+                ${renderIcon('grid', 'mono')}
+                <span>Model</span>
+              </button>
+              <button class="tool-btn ${mode === 'paper' ? 'active' : ''}" data-act="layout-paper" type="button">
+                ${renderIcon('paperLayout', 'modify')}
+                <span>${isId ? 'Kertas' : 'Paper'}</span>
+              </button>
+              <button class="tool-btn ${curScale === 1 ? 'active' : ''}" data-act="scale-1" type="button">
+                ${renderIcon('ruler', 'mono')}
+                <span>1:1</span>
+              </button>
+              <button class="tool-btn ${curScale === 2 ? 'active' : ''}" data-act="scale-2" type="button">
+                ${renderIcon('ruler', 'mono')}
+                <span>1:2</span>
+              </button>
+              <button class="tool-btn ${curScale === 5 ? 'active' : ''}" data-act="scale-5" type="button">
+                ${renderIcon('ruler', 'mono')}
+                <span>1:5</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Layout Kertas A4–A0' : 'Paper Layout A4–A0'}</div>
+          </div>
           <div class="ribbon-panel">
             <div class="panel-tools">
               <button class="tool-btn" data-act="unit-mm" type="button">${renderIcon('ruler', 'annotate')}<span>mm</span></button>
               <button class="tool-btn" data-act="unit-cm" type="button">${renderIcon('ruler', 'mono')}<span>cm</span></button>
               <button class="tool-btn" data-act="unit-m" type="button">${renderIcon('ruler', 'mono')}<span>m</span></button>
-              <button class="tool-btn" data-act="unit-in" type="button">${renderIcon('ruler', 'mono')}<span>in</span></button>
-              <button class="tool-btn" data-act="unit-ft" type="button">${renderIcon('ruler', 'mono')}<span>ft</span></button>
             </div>
-            <div class="panel-label">${t.panels.unitsPaper}</div>
+            <div class="panel-label">${isId ? 'Satuan' : 'Units'}</div>
           </div>
         `;
+      }
       case 'view':
         return viewPanel + precisionPanel + previewPanel;
       case 'file':
@@ -832,6 +915,38 @@ class DraftenApp {
           case 'tool-select':
           case 'tool-delete':
             this.setTool(act.replace('tool-', '') as ToolId);
+            break;
+          case 'add-dim-linear':
+            void this.runCliCommand('dim -40,0 40,0 18');
+            break;
+          case 'add-dim-radius':
+            void this.runCliCommand('dimr 0,0 24 35');
+            break;
+          case 'add-dim-diam':
+            void this.runCliCommand('dimd 0,0 24 -35');
+            break;
+          case 'add-dim-angular':
+            void this.runCliCommand('dima 0,0 40,0 25,30 22');
+            break;
+          case 'add-text':
+            void this.runCliCommand('text 0,-28 5 ISO/SNI');
+            break;
+          case 'add-leader':
+            void this.runCliCommand('leader 20,15 50,35 Chamfer 10x10');
+            break;
+          case 'add-hatch':
+            void this.runCliCommand('hatch rect -35,-20 35,20 diagonal 6');
+            break;
+          case 'layout-model':
+            void this.setLayoutMode('model');
+            break;
+          case 'layout-paper':
+            void this.setLayoutMode('paper');
+            break;
+          case 'scale-1':
+          case 'scale-2':
+          case 'scale-5':
+            void this.setPaperScale(Number(act.replace('scale-', '')));
             break;
           case 'undo':
             void this.doUndo();
@@ -901,14 +1016,34 @@ class DraftenApp {
     });
   }
 
+  private rgbToHex(c: { r: number; g: number; b: number }): string {
+    const h = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
+  }
+
+  private hexToRgb(hex: string): { r: number; g: number; b: number; a: number } {
+    const clean = hex.replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return { r: 28, g: 28, b: 30, a: 255 };
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16),
+      a: 255,
+    };
+  }
+
   private refreshDocks(): void {
     const t = this.t();
+    const isId = this.locale === 'id';
     const left = this.root.querySelector('#dock-left');
     const right = this.root.querySelector('#dock-right');
     if (!left || !right) return;
 
     const unit = this.state?.document.metadata.display_unit ?? 'mm';
     const entities = Object.values(this.state?.document.entities ?? {});
+    const layers = Object.values(this.state?.document.layers ?? {});
+    const blocks = Object.values(this.state?.document.blocks ?? {});
+    const activeLayerId = this.state?.document.active_layer_id ?? '';
 
     const formatEntitySummary = (ent: (typeof entities)[number]): [string, string] => {
       const k = ent.kind;
@@ -920,7 +1055,7 @@ class DraftenApp {
         case 'circle2_d':
           return [t.tools.circle, `R = ${formatMm(k.radius_mm, unit, 1)}`];
         case 'polyline2_d':
-          return [t.tools.polyline, `${k.points.length} pts${k.closed ? (this.locale === 'id' ? ' • tertutup' : ' • closed') : ''}`];
+          return [t.tools.polyline, `${k.points.length} pts${k.closed ? (isId ? ' • tertutup' : ' • closed') : ''}`];
         case 'arc2_d': {
           let sweep = k.end_angle_rad - k.start_angle_rad;
           while (sweep < 0) sweep += Math.PI * 2;
@@ -930,42 +1065,164 @@ class DraftenApp {
         case 'ellipse2_d':
           return [t.tools.ellipse, `${formatMm(k.rx_mm, unit, 0)} × ${formatMm(k.ry_mm, unit, 0)}`];
         case 'polygon2_d':
-          return [
-            t.tools.polygon,
-            `${k.sides}${this.locale === 'id' ? '-sisi' : '-sided'} • R=${formatMm(k.radius_mm, unit, 0)}`,
-          ];
+          return [t.tools.polygon, `${k.sides}${isId ? '-sisi' : '-sided'} • R=${formatMm(k.radius_mm, unit, 0)}`];
         case 'spline2_d':
-          return [t.tools.spline, `${k.control_points.length} ctrl${k.closed ? (this.locale === 'id' ? ' • tertutup' : ' • closed') : ''}`];
+          return [t.tools.spline, `${k.control_points.length} ctrl${k.closed ? (isId ? ' • tertutup' : ' • closed') : ''}`];
+        case 'dimension_linear': {
+          const len = Math.hypot(k.p2.x - k.p1.x, k.p2.y - k.p1.y);
+          return [isId ? 'Dim Linear' : 'Linear Dim', formatMm(len, unit, 1)];
+        }
+        case 'dimension_radius':
+          return [
+            k.is_diameter ? (isId ? 'Dim Ø' : 'Dia Dim') : isId ? 'Dim R' : 'Radius Dim',
+            `${k.is_diameter ? 'Ø' : 'R'}${formatMm(k.is_diameter ? k.radius_mm * 2 : k.radius_mm, unit, 1)}`,
+          ];
+        case 'dimension_angular':
+          return [isId ? 'Dim Sudut' : 'Angle Dim', `R=${formatMm(k.radius_mm, unit, 0)}`];
+        case 'text2_d':
+          return [isId ? 'Teks' : 'Text', k.text.slice(0, 18)];
+        case 'leader2_d':
+          return ['Leader', k.text.slice(0, 18)];
+        case 'hatch2_d':
+          return ['Hatch', `${k.pattern} • ${k.spacing_mm} mm`];
+        case 'block_ref': {
+          const def = this.state?.document.blocks?.[k.block_id];
+          return [isId ? 'Blok' : 'Block', `${def?.name ?? k.block_id.slice(0, 6)} ×${k.scale.toFixed(1)}`];
+        }
       }
     };
 
-    left.innerHTML = `
-      <div class="dock-header">${t.dockLeftTitle} (${entities.length})</div>
-      <div class="dock-scroll">
-        ${
-          entities.length === 0
-            ? `<p style="margin:0;font-size:11px;color:var(--dc-text-muted)">${t.noEntities}</p>`
-            : entities
-                .map((ent) => {
-                  const sel = ent.id === this.selectedEntityId ? 'selected' : '';
-                  const [name, metric] = formatEntitySummary(ent);
-                  return `
-                    <div class="entity-item ${sel}" data-ent="${ent.id}">
-                      <div class="entity-meta">
-                        <strong>${name}</strong>
-                        <span>${metric}</span>
-                      </div>
-                      <button class="mini-del-btn" data-del="${ent.id}" type="button" title="${t.tools.delete}">
-                        ${renderIcon('delete', 'danger', 14)}
-                      </button>
-                    </div>
-                  `;
-                })
-                .join('')
-        }
+    const tabsHtml = `
+      <div class="dock-tabs" role="tablist">
+        <button type="button" class="dock-tab ${this.dockTab === 'objects' ? 'active' : ''}" data-dtab="objects">${isId ? 'Objek' : 'Objects'} (${entities.length})</button>
+        <button type="button" class="dock-tab ${this.dockTab === 'layers' ? 'active' : ''}" data-dtab="layers">Layer (${layers.length})</button>
+        <button type="button" class="dock-tab ${this.dockTab === 'blocks' ? 'active' : ''}" data-dtab="blocks">${isId ? 'Blok' : 'Blocks'} (${blocks.length})</button>
       </div>
     `;
 
+    let bodyHtml = '';
+    if (this.dockTab === 'objects') {
+      bodyHtml =
+        entities.length === 0
+          ? `<p style="margin:0;font-size:11px;color:var(--dc-text-muted)">${t.noEntities}</p>`
+          : entities
+              .map((ent) => {
+                const sel = ent.id === this.selectedEntityId ? 'selected' : '';
+                const [name, metric] = formatEntitySummary(ent);
+                return `
+                  <div class="entity-item ${sel}" data-ent="${ent.id}">
+                    <div class="entity-meta">
+                      <strong>${this.esc(name)}</strong>
+                      <span>${this.esc(metric)}</span>
+                    </div>
+                    <button class="mini-del-btn" data-del="${ent.id}" type="button" title="${t.tools.delete}">
+                      ${renderIcon('delete', 'danger', 14)}
+                    </button>
+                  </div>
+                `;
+              })
+              .join('');
+    } else if (this.dockTab === 'layers') {
+      bodyHtml = `
+        ${layers
+          .map((lay) => {
+            const isActive = lay.id === activeLayerId;
+            const lt = lay.linetype ?? 'continuous';
+            return `
+              <div class="layer-card ${isActive ? 'active' : ''}">
+                <div class="layer-top">
+                  <input class="layer-color-input" type="color" data-lcolor="${lay.id}" value="${this.rgbToHex(lay.color)}" title="Color" />
+                  <button type="button" class="layer-name-btn" data-lactive="${lay.id}" title="${isId ? 'Jadikan layer aktif' : 'Set active'}">
+                    ${isActive ? '● ' : ''}${this.esc(lay.name)}
+                  </button>
+                  <button type="button" class="icon-mini-btn ${lay.visible ? 'on' : ''}" data-lvis="${lay.id}" title="${isId ? 'Tampil/Sembunyi' : 'Toggle visibility'}">
+                    ${renderIcon(lay.visible ? 'eye' : 'eyeOff', 'mono', 13)}
+                  </button>
+                  <button type="button" class="icon-mini-btn ${lay.locked ? 'on' : ''}" data-llock="${lay.id}" title="${isId ? 'Kunci/Buka' : 'Toggle lock'}">
+                    ${renderIcon(lay.locked ? 'lock' : 'unlock', 'mono', 13)}
+                  </button>
+                  ${
+                    layers.length > 1 && !isActive
+                      ? `<button type="button" class="icon-mini-btn" data-ldel="${lay.id}" title="${t.tools.delete}">${renderIcon('delete', 'danger', 12)}</button>`
+                      : ''
+                  }
+                </div>
+                <div class="layer-controls">
+                  <select data-lltype="${lay.id}">
+                    ${(['continuous', 'dashed', 'dash_dot', 'dotted', 'center', 'hidden'] as LineType[])
+                      .map((opt) => `<option value="${opt}" ${lt === opt ? 'selected' : ''}>${opt}</option>`)
+                      .join('')}
+                  </select>
+                  <select data-llw="${lay.id}" style="max-width:58px">
+                    ${[0.13, 0.25, 0.35, 0.5, 0.7]
+                      .map((w) => `<option value="${w}" ${Math.abs(lay.lineweight_mm - w) < 0.02 ? 'selected' : ''}>${w.toFixed(2)}</option>`)
+                      .join('')}
+                  </select>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+        <form class="mini-form" id="add-layer-form">
+          <input type="text" id="new-layer-name" placeholder="${isId ? 'Nama layer baru…' : 'New layer name…'}" required />
+          <div class="mini-form-row">
+            <input type="color" id="new-layer-color" value="#2563eb" class="layer-color-input" />
+            <select id="new-layer-type">
+              <option value="continuous">continuous</option>
+              <option value="dashed">dashed</option>
+              <option value="dash_dot">dash_dot</option>
+              <option value="center">center</option>
+              <option value="dotted">dotted</option>
+              <option value="hidden">hidden</option>
+            </select>
+          </div>
+          <button type="submit" class="mini-primary-btn">+ ${isId ? 'Tambah Layer' : 'Add Layer'}</button>
+        </form>
+      `;
+    } else {
+      bodyHtml = `
+        ${
+          blocks.length === 0
+            ? `<p style="margin:0;font-size:11px;color:var(--dc-text-muted)">${
+                isId
+                  ? 'Belum ada blok reusable. Buat dari objek gambar saat ini.'
+                  : 'No reusable blocks yet. Create one from current entities.'
+              }</p>`
+            : blocks
+                .map(
+                  (blk) => `
+                  <div class="layer-card">
+                    <div class="layer-top">
+                      <span style="display:grid;place-items:center">${renderIcon('block', 'create', 14)}</span>
+                      <span class="layer-name-btn" style="cursor:default">${this.esc(blk.name)}</span>
+                      <span style="font-size:10px;color:var(--dc-text-muted)">${blk.entities.length}</span>
+                      <button type="button" class="icon-mini-btn" data-bdel="${blk.id}" title="${t.tools.delete}">${renderIcon('delete', 'danger', 12)}</button>
+                    </div>
+                    <div class="mini-form-row">
+                      <button type="button" class="mini-secondary-btn" data-bins="${blk.id}" style="flex:1">${isId ? 'Sisipkan (0,0)' : 'Insert (0,0)'}</button>
+                    </div>
+                  </div>
+                `,
+                )
+                .join('')
+        }
+        <form class="mini-form" id="add-block-form">
+          <input type="text" id="new-block-name" placeholder="${isId ? 'Nama blok (mis. BautM8)' : 'Block name (e.g. BoltM8)'}" required />
+          <button type="submit" class="mini-primary-btn">${isId ? '+ Simpan Jadi Blok' : '+ Save as Block'}</button>
+        </form>
+      `;
+    }
+
+    left.innerHTML = `${tabsHtml}<div class="dock-scroll">${bodyHtml}</div>`;
+
+    left.querySelectorAll<HTMLButtonElement>('[data-dtab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.dockTab = btn.dataset.dtab as DockTab;
+        this.refreshDocks();
+      });
+    });
+
+    // Objects bindings
     left.querySelectorAll<HTMLElement>('[data-ent]').forEach((row) => {
       row.addEventListener('click', (e) => {
         if ((e.target as HTMLElement).closest('[data-del]')) return;
@@ -979,6 +1236,78 @@ class DraftenApp {
         const id = btn.dataset.del;
         if (id) void this.deleteEntity(id);
       });
+    });
+
+    // Layer bindings
+    left.querySelectorAll<HTMLButtonElement>('[data-lactive]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.lactive;
+        if (id) void this.setActiveLayer(id);
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-lvis]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.lvis;
+        const lay = id ? this.state?.document.layers[id] : undefined;
+        if (id && lay) void this.updateLayer(id, { visible: !lay.visible });
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-llock]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.llock;
+        const lay = id ? this.state?.document.layers[id] : undefined;
+        if (id && lay) void this.updateLayer(id, { locked: !lay.locked });
+      });
+    });
+    left.querySelectorAll<HTMLInputElement>('[data-lcolor]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const id = inp.dataset.lcolor;
+        if (id) void this.updateLayer(id, { color: this.hexToRgb(inp.value) });
+      });
+    });
+    left.querySelectorAll<HTMLSelectElement>('[data-lltype]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const id = sel.dataset.lltype;
+        if (id) void this.updateLayer(id, { linetype: sel.value as LineType });
+      });
+    });
+    left.querySelectorAll<HTMLSelectElement>('[data-llw]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const id = sel.dataset.llw;
+        if (id) void this.updateLayer(id, { lineweight_mm: Number(sel.value) });
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-ldel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.ldel;
+        if (id) void this.deleteLayer(id);
+      });
+    });
+    left.querySelector<HTMLFormElement>('#add-layer-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = left.querySelector<HTMLInputElement>('#new-layer-name')?.value.trim();
+      const hex = left.querySelector<HTMLInputElement>('#new-layer-color')?.value ?? '#2563eb';
+      const lt = (left.querySelector<HTMLSelectElement>('#new-layer-type')?.value ?? 'continuous') as LineType;
+      if (name) void this.createLayer(name, hex, 0.25, lt);
+    });
+
+    // Block bindings
+    left.querySelectorAll<HTMLButtonElement>('[data-bins]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.bins;
+        if (id) void this.insertBlock(id, { x: 40, y: 20 }, 1.0, 0.0);
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-bdel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.bdel;
+        if (id) void this.deleteBlock(id);
+      });
+    });
+    left.querySelector<HTMLFormElement>('#add-block-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = left.querySelector<HTMLInputElement>('#new-block-name')?.value.trim();
+      if (name) void this.createBlockFromSelection(name);
     });
 
     const meta = this.state?.document.metadata;
@@ -1961,6 +2290,181 @@ class DraftenApp {
           return;
         }
       }
+      if (cmd === 'layer') {
+        const sub = parts[1]?.toLowerCase();
+        if (sub === 'add' && parts[2]) {
+          const hex = parts[3] && parts[3].startsWith('#') ? parts[3] : '#2563eb';
+          const lw = parts[4] && Number.isFinite(Number(parts[4])) ? Number(parts[4]) : 0.25;
+          const lt = (parts[5] as LineType | undefined) ?? 'continuous';
+          await this.createLayer(parts[2], hex, lw, lt);
+          return;
+        }
+        if (sub === 'use' && parts[2]) {
+          const id = this.resolveLayerIdByName(parts[2]);
+          if (id) {
+            await this.setActiveLayer(id);
+            return;
+          }
+        }
+        if ((sub === 'hide' || sub === 'show') && parts[2]) {
+          const id = this.resolveLayerIdByName(parts[2]);
+          if (id) {
+            await this.updateLayer(id, { visible: sub === 'show' });
+            return;
+          }
+        }
+        if ((sub === 'lock' || sub === 'unlock') && parts[2]) {
+          const id = this.resolveLayerIdByName(parts[2]);
+          if (id) {
+            await this.updateLayer(id, { locked: sub === 'lock' });
+            return;
+          }
+        }
+      }
+      if (cmd === 'dim' && parts.length >= 3) {
+        const p1 = this.parsePt(parts[1]);
+        const p2 = this.parsePt(parts[2]);
+        const off = parts[3] !== undefined && Number.isFinite(Number(parts[3])) ? Number(parts[3]) : 16;
+        if (p1 && p2) {
+          await this.commitEntity(
+            { type: 'dimension_linear', p1, p2, offset_mm: off },
+            `Dim Linear (${off} mm)`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if ((cmd === 'dimr' || cmd === 'dimd') && parts.length >= 3) {
+        const c = this.parsePt(parts[1]);
+        const r = Number(parts[2]);
+        const angDeg = parts[3] !== undefined && Number.isFinite(Number(parts[3])) ? Number(parts[3]) : 35;
+        if (c && Number.isFinite(r) && r > 0) {
+          const isDia = cmd === 'dimd';
+          await this.commitEntity(
+            {
+              type: 'dimension_radius',
+              center: c,
+              radius_mm: r,
+              angle_rad: (angDeg * Math.PI) / 180,
+              is_diameter: isDia,
+            },
+            `${isDia ? 'Ø' : 'R'}${isDia ? r * 2 : r}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if (cmd === 'dima' && parts.length >= 4) {
+        const v = this.parsePt(parts[1]);
+        const p1 = this.parsePt(parts[2]);
+        const p2 = this.parsePt(parts[3]);
+        const r = parts[4] !== undefined && Number.isFinite(Number(parts[4])) ? Number(parts[4]) : 22;
+        if (v && p1 && p2 && r > 0) {
+          await this.commitEntity(
+            { type: 'dimension_angular', vertex: v, p1, p2, radius_mm: r },
+            `Dim Sudut R=${r}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if (cmd === 'text' && parts.length >= 4) {
+        const pos = this.parsePt(parts[1]);
+        const h = Number(parts[2]);
+        const txt = parts.slice(3).join(' ').trim();
+        if (pos && Number.isFinite(h) && h > 0 && txt) {
+          await this.commitEntity(
+            { type: 'text2_d', position: pos, text: txt, height_mm: h, rotation_rad: 0 },
+            `Text: ${txt}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if (cmd === 'leader' && parts.length >= 4) {
+        const p1 = this.parsePt(parts[1]);
+        const p2 = this.parsePt(parts[2]);
+        const txt = parts.slice(3).join(' ').trim();
+        if (p1 && p2 && txt) {
+          await this.commitEntity(
+            { type: 'leader2_d', points: [p1, p2], text: txt, height_mm: 4.0 },
+            `Leader: ${txt}`,
+            'cli',
+          );
+          return;
+        }
+      }
+      if (cmd === 'hatch') {
+        if (parts[1]?.toLowerCase() === 'rect' && parts.length >= 4) {
+          const p1 = this.parsePt(parts[2]);
+          const p2 = this.parsePt(parts[3]);
+          const pattern = (parts[4]?.toLowerCase() as HatchPattern | undefined) ?? 'diagonal';
+          const spacing = parts[5] !== undefined && Number.isFinite(Number(parts[5])) ? Number(parts[5]) : 6;
+          if (p1 && p2 && spacing > 0) {
+            const boundary = [
+              { x: p1.x, y: p1.y },
+              { x: p2.x, y: p1.y },
+              { x: p2.x, y: p2.y },
+              { x: p1.x, y: p2.y },
+            ];
+            await this.commitEntity(
+              { type: 'hatch2_d', boundary, pattern, spacing_mm: spacing, angle_rad: 0 },
+              `Hatch (${pattern})`,
+              'cli',
+            );
+            return;
+          }
+        }
+      }
+      if (cmd === 'block') {
+        const sub = parts[1]?.toLowerCase();
+        if (sub === 'def' && parts[2]) {
+          await this.createBlockFromSelection(parts[2]);
+          return;
+        }
+        if (sub === 'ins' && parts[2] && parts[3]) {
+          const blkId = this.resolveBlockIdByName(parts[2]);
+          const pos = this.parsePt(parts[3]);
+          const sc = parts[4] !== undefined && Number.isFinite(Number(parts[4])) ? Number(parts[4]) : 1;
+          const rot = parts[5] !== undefined && Number.isFinite(Number(parts[5])) ? (Number(parts[5]) * Math.PI) / 180 : 0;
+          if (blkId && pos && sc > 0) {
+            await this.insertBlock(blkId, pos, sc, rot);
+            return;
+          }
+        }
+      }
+      if (cmd === 'layout' && parts[1]) {
+        const m = parts[1].toLowerCase();
+        if (m === 'model' || m === 'paper' || m === 'kertas') {
+          await this.setLayoutMode(m === 'model' ? 'model' : 'paper');
+          return;
+        }
+      }
+      if (cmd === 'scale' && parts.length === 2 && parts[1].includes(':')) {
+        const denom = Number(parts[1].split(':')[1]);
+        if (Number.isFinite(denom) && denom > 0) {
+          await this.setPaperScale(denom);
+          return;
+        }
+      }
+      if (cmd === 'title' && parts.length >= 4) {
+        const cur = this.state?.document.metadata.paper_layout ?? {
+          scale_denom: 1,
+          viewport_center_mm: { x: 0, y: 0 },
+          show_border: true,
+          show_title_block: true,
+          drawn_by: 'Draften User',
+          drawing_no: 'DRF-001',
+          revision: 'R0',
+        };
+        const next = await draftenApi.setPaperLayout(
+          { ...cur, drawn_by: parts[1], drawing_no: parts[2], revision: parts[3] },
+          'cli',
+        );
+        this.applyServerState(next);
+        this.logMessage(`Title block → ${parts[2]} Rev ${parts[3]}`);
+        return;
+      }
       if (cmd === 'osnap') {
         this.toggleOsnap();
         return;
@@ -2014,11 +2518,157 @@ class DraftenApp {
       if (cmd === 'load' && parts[1]) return this.loadFile(parts[1]);
       if (cmd === 'help' || cmd === 'bantuan') {
         this.logMessage(
-          'line | polyline | circle | arc | ellipse | polygon | spline | move | copy | rotate | scale | mirror | offset | trim | extend | fillet | chamfer | osnap | ortho | polar | undo | redo | unit | view | mode | theme | save | load',
+          'line | polyline | circle | arc | ellipse | polygon | spline | move | copy | rotate | scale | mirror | offset | trim | extend | fillet | chamfer | layer | block | dim | dimr | dimd | dima | text | leader | hatch | layout | paper | save | load',
         );
         return;
       }
       this.logMessage(`${this.t().msgUnknownCmd} (${raw})`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private resolveLayerIdByName(name: string): string | null {
+    const layers = Object.values(this.state?.document.layers ?? {});
+    const found = layers.find((l) => l.name.toLowerCase() === name.toLowerCase());
+    return found?.id ?? null;
+  }
+
+  private resolveBlockIdByName(name: string): string | null {
+    const blocks = Object.values(this.state?.document.blocks ?? {});
+    const found = blocks.find((b) => b.name.toLowerCase() === name.toLowerCase());
+    return found?.id ?? null;
+  }
+
+  private async createLayer(name: string, hex: string, lw: number, linetype: LineType) {
+    try {
+      const next = await draftenApi.createLayer(name, this.hexToRgb(hex), lw, linetype, 'ui');
+      this.applyServerState(next);
+      this.logMessage(`+ Layer "${name}" (${linetype})`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async updateLayer(
+    id: string,
+    patch: {
+      name?: string;
+      color?: { r: number; g: number; b: number; a: number };
+      visible?: boolean;
+      locked?: boolean;
+      lineweight_mm?: number;
+      linetype?: LineType;
+    },
+  ) {
+    try {
+      const next = await draftenApi.updateLayer(id, patch, 'ui');
+      this.applyServerState(next);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async deleteLayer(id: string) {
+    try {
+      const next = await draftenApi.deleteLayer(id, 'ui');
+      this.applyServerState(next);
+      this.logMessage('- Layer deleted');
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async setActiveLayer(id: string) {
+    try {
+      const next = await draftenApi.setActiveLayer(id, 'ui');
+      this.applyServerState(next);
+      const name = next.document.layers[id]?.name ?? id.slice(0, 6);
+      this.logMessage(`Active layer → ${name}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async createBlockFromSelection(name: string) {
+    try {
+      const entities = this.state?.document.entities ?? {};
+      let sourceKinds: Record<string, unknown>[] = [];
+      if (this.selectedEntityId && entities[this.selectedEntityId]) {
+        sourceKinds = [entities[this.selectedEntityId].kind as unknown as Record<string, unknown>];
+      } else {
+        sourceKinds = Object.values(entities)
+          .filter((e) => e.kind.type !== 'block_ref')
+          .slice(0, 12)
+          .map((e) => e.kind as unknown as Record<string, unknown>);
+      }
+      if (sourceKinds.length === 0) {
+        // Provide a real parametric hex-hole bolt-head block when canvas is empty
+        sourceKinds = [
+          { type: 'polygon2_d', center: { x: 0, y: 0 }, radius_mm: 9, sides: 6, rotation_rad: 0 },
+          { type: 'circle2_d', center: { x: 0, y: 0 }, radius_mm: 4.5 },
+        ];
+      }
+      const next = await draftenApi.defineBlock(
+        {
+          id: crypto.randomUUID(),
+          name,
+          base_point: { x: 0, y: 0 },
+          entities: sourceKinds,
+        },
+        'ui',
+      );
+      this.applyServerState(next);
+      this.logMessage(`+ Block "${name}" (${sourceKinds.length} entities)`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async insertBlock(blockId: string, pos: { x: number; y: number }, scale: number, rot: number) {
+    try {
+      const next = await draftenApi.insertBlockRef(blockId, pos, scale, rot, 'ui');
+      this.applyServerState(next);
+      this.logMessage(`+ BlockRef @ (${pos.x}, ${pos.y}) ×${scale}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async deleteBlock(id: string) {
+    try {
+      const next = await draftenApi.deleteBlock(id, 'ui');
+      this.applyServerState(next);
+      this.logMessage('- Block deleted');
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async setLayoutMode(mode: LayoutMode) {
+    try {
+      const next = await draftenApi.setLayoutMode(mode, 'ui');
+      this.applyServerState(next);
+      this.logMessage(`Layout → ${mode.toUpperCase()}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async setPaperScale(denom: number) {
+    try {
+      const cur = this.state?.document.metadata.paper_layout ?? {
+        scale_denom: 1,
+        viewport_center_mm: { x: 0, y: 0 },
+        show_border: true,
+        show_title_block: true,
+        drawn_by: 'Draften User',
+        drawing_no: 'DRF-001',
+        revision: 'R0',
+      };
+      const next = await draftenApi.setPaperLayout({ ...cur, scale_denom: denom }, 'ui');
+      this.applyServerState(next);
+      this.logMessage(`Plot scale → 1:${denom}`);
     } catch (err) {
       this.logMessage(`Error: ${String(err)}`);
     }

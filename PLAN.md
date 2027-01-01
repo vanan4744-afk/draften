@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 2A selesai & teruji lokal (Rust 25 tes + UI build + Playwright E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 2B.**  
+> Status: **Tahap 2B selesai & teruji lokal (Rust 27 tes + UI build + Playwright E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 2C.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
 
@@ -371,6 +371,26 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
   - Interaksi klik mouse langsung di kanvas untuk tool modifikasi memakai parameter cepat deterministik (mis. `Rotate +90°`, `Scale ×1.25`, `Offset 10 mm`, `Fillet R=10 mm`, `Chamfer 10×10 mm`); nilai kustom bebas sudah tersedia via Command Line bawah (CLI).
   - Hanya diuji di **Linux Ubuntu 24.04 + Chromium Playwright** (belum Windows/macOS/Android fisik; `tauri build` lokal masih menunggu `libwebkit2gtk-4.1-dev` atau runner CI).
   - Commit Tahap 1C (`5e80d1b`) & Tahap 2A bersifat **lokal** (belum di-push ke `origin/main` sampai pengguna meminta).
+
+### Tahap 2B — 2027-01-01
+- **Status Git sebelumnya:** commit `5e80d1b` (1C) & `d9dd5cc` (2A) telah di-push ke `origin/main` (`3927e0f..d9dd5cc`).
+- **Keputusan arsitektur:**
+  - **100% kompatibel mundur** dengan `.drf` `v0` & `v1`: seluruh field baru (`Layer.linetype`, `Document.blocks`, `DocumentMetadata.layout_mode`, `DocumentMetadata.paper_layout`) memakai `#[serde(default)]`.
+  - Modul baru [block.rs](file:///home/antigravity/vanan4744-afk/-DraftCore/crates/dc-doc/src/block.rs) mengelola definisi `BlockDef` & transformasi `BlockRef` rekursif (batas kedalaman aman `MAX_BLOCK_DEPTH = 8`).
+  - `EntityKind` diperluas dengan `DimensionLinear`, `DimensionRadius` (`R`/`Ø`), `DimensionAngular`, `Text2D`, `Leader2D`, `Hatch2D` (5 pola + scanline clipper `f64` dengan batas `MAX_HATCH_LINES = 2000`), dan `BlockRef` — seluruh mutasi layer/block/anotasi/layout tetap wajib lewat `CommandBus::execute` dengan Undo/Redo penuh.
+  - `dc-render` memancarkan `linetype` per segmen dan `RenderText` berkoordinat dunia `FloatingOrigin` RTE `f32`; viewport merender warna layer sejati (auto-terang untuk tinta default `#1C1C1E` pada tema gelap), masking latar tipis di belakang teks dimensi, serta **Paper Layout A4–A0** lengkap border margin jilid `20 mm`, etiket ISO/SNI, dan skala `1:N`.
+  - Panel kiri memakai tab ringkas **`Objek | Layer | Blok`** agar lebar viewport tidak berkurang; tab **Beranda** tetap bersih (16 tool, `docScrollW = 1280px`).
+  - **0 dependensi eksternal baru** ditambahkan.
+- **Bukti uji (Linux Ubuntu 24.04 + Chromium Playwright):**
+  - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` — **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets` — **27 passed, 0 failed** (`dc-math`: 5, `dc-doc`: 2, `dc-cmd`: 7, `dc-io`: 5 + 2 `corrupt_corpus` + 1 `fixtures_regression`, `dc-render`: 4, `dc-server`: 1).
+  - `npm run build` (`tsc --noEmit && vite build`) — lolos (`620 ms`, JS `125.92 kB`, CSS `16.28 kB`).
+  - Playwright E2E `test_stage2b.py` (`1280×720`) — **`ALL_STAGE_2B_E2E_PASSED`**: regresi 1A–2A (`v0→v1`, Fillet undo/redo), 5 layer berwarna & `center` linetype + toggle visibility, 3 instansi blok `BautM10`, 5 tipe dimensi/teks/leader + hatch diagonal, Paper Layout A3 + etiket ISO/SNI + skala `1:2`, roundtrip simpan/muat `.drf`, tema Gelap, `ANNOTATE_RIBBON_METRICS: 1280/1280`, 0 console/page/network errors.
+  - Screenshot nyata terverifikasi secara visual: `stage2b_model_layers.png`, `stage2b_paper_layout_a3.png`, `stage2b_dark_annotated.png`.
+- **Batasan tersisa (laporan jujur):**
+  - Sub-item yang belum masuk 2B ditandai `sebagian` di `FEATURE_MATRIX.md`: *freeze/filter/group* layer (`F-105`), *dynamic block/atribut/XRef* (`F-106`), *ordinate/baseline/chain* & *dimension style manager* (`F-107`), *paragraf/tabel/simbol/revisi cloud* (`F-108`), *gradient/auto-boundary pick/island* hatch (`F-109`), *autocomplete/math expression* CLI (`F-112`).
+  - Klik `Dim`/`Hatch` pada tab `Anotasi` menempatkan contoh anotasi parametrik langsung via CLI/Command Bus (interaksi drag 2-titik dimensi khusus dapat disempurnakan setelah Tahap 2C); parameter bebas tersedia lengkap lewat CLI.
+  - Hanya diuji di **Linux Ubuntu 24.04 + Chromium Playwright** (belum Windows/macOS/Android fisik; `tauri build` lokal masih menunggu `libwebkit2gtk-4.1-dev` / runner CI).
 
 
 

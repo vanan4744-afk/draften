@@ -440,4 +440,176 @@ mod tests {
         assert_eq!(quad.kind, SnapKind::Quadrant);
         Ok(())
     }
+
+    #[test]
+    fn stage_2b_layers_blocks_dimensions_hatch_and_layout() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use dc_doc::{
+            BlockDef, BlockId, ColorRgba, EntityKind, HatchPattern, LayerId, LayoutMode, LineType,
+            PaperLayout,
+        };
+
+        let mut bus = CommandBus::new(Document::new("Stage 2B Test"));
+        let layer_id = LayerId::new();
+
+        // Create dashed colored layer + toggle visibility/lock + switch active
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::CreateLayer {
+                id: layer_id,
+                name: "Sumbu".to_owned(),
+                color: ColorRgba {
+                    r: 37,
+                    g: 99,
+                    b: 235,
+                    a: 255,
+                },
+                lineweight_mm: 0.35,
+                linetype: LineType::Dashed,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().layer_count(), 2);
+
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::SetActiveLayer { id: layer_id },
+        ))?;
+        assert_eq!(bus.committed_document().active_layer_id, layer_id);
+
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::UpdateLayer {
+                id: layer_id,
+                name: None,
+                color: None,
+                visible: Some(false),
+                locked: Some(true),
+                lineweight_mm: None,
+                linetype: Some(LineType::Center),
+            },
+        ))?;
+        let lay = bus
+            .committed_document()
+            .get_layer(layer_id)
+            .ok_or("missing layer")?;
+        assert!(!lay.visible);
+        assert!(lay.locked);
+        assert_eq!(lay.linetype, LineType::Center);
+
+        // Undo layer update -> visible & unlocked again
+        bus.undo()?;
+        let lay = bus
+            .committed_document()
+            .get_layer(layer_id)
+            .ok_or("missing layer")?;
+        assert!(lay.visible);
+        assert!(!lay.locked);
+
+        // Define & insert reusable block
+        let blk_id = BlockId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::DefineBlock {
+                block: BlockDef {
+                    id: blk_id,
+                    name: "BautM10".to_owned(),
+                    base_point: Point2::ORIGIN,
+                    entities: vec![
+                        EntityKind::Polygon2D {
+                            center: Point2::ORIGIN,
+                            radius_mm: 8.0,
+                            sides: 6,
+                            rotation_rad: 0.0,
+                        },
+                        EntityKind::Circle2D {
+                            center: Point2::ORIGIN,
+                            radius_mm: 4.5,
+                        },
+                    ],
+                    description: Some("Hex bolt head".to_owned()),
+                },
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::InsertBlockRef {
+                id: EntityId::new(),
+                block_id: blk_id,
+                layer_id: None,
+                position: Point2::new(40.0, 25.0)?,
+                scale: 1.5,
+                rotation_rad: 0.0,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().blocks.len(), 1);
+        assert_eq!(bus.committed_document().entity_count(), 1);
+
+        // Dimension, Text, Leader, Hatch
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddEntity2D {
+                id: EntityId::new(),
+                layer_id: None,
+                kind: EntityKind::DimensionLinear {
+                    p1: Point2::new(0.0, 0.0)?,
+                    p2: Point2::new(80.0, 0.0)?,
+                    offset_mm: -12.0,
+                    text_override: None,
+                },
+                rationale: None,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddEntity2D {
+                id: EntityId::new(),
+                layer_id: None,
+                kind: EntityKind::Hatch2D {
+                    boundary: vec![
+                        Point2::new(0.0, 0.0)?,
+                        Point2::new(40.0, 0.0)?,
+                        Point2::new(40.0, 30.0)?,
+                        Point2::new(0.0, 30.0)?,
+                    ],
+                    pattern: HatchPattern::Cross,
+                    spacing_mm: 5.0,
+                    angle_rad: 0.0,
+                },
+                rationale: None,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 3);
+
+        // Paper layout switch + undo
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::SetLayoutMode {
+                mode: LayoutMode::Paper,
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::SetPaperLayout {
+                layout: PaperLayout {
+                    scale_denom: 2.0,
+                    drawing_no: "DWG-2B".to_owned(),
+                    ..PaperLayout::default()
+                },
+            },
+        ))?;
+        assert_eq!(
+            bus.committed_document().metadata.layout_mode,
+            LayoutMode::Paper
+        );
+        assert_eq!(
+            bus.committed_document().metadata.paper_layout.scale_denom,
+            2.0
+        );
+        bus.undo()?;
+        assert_eq!(
+            bus.committed_document().metadata.paper_layout.scale_denom,
+            1.0
+        );
+        Ok(())
+    }
 }

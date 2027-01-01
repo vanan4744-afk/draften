@@ -1,5 +1,10 @@
 import type {
   DisplayUnit,
+  LayoutMode,
+  LineType,
+  PaperLayout,
+  PaperSize,
+  ProjectionAngle,
   RenderScene,
   SnapCandidate,
   ThemeTokens,
@@ -91,7 +96,7 @@ const MODIFY_TOOLS = new Set<ToolId>([
  * Interactive high-DPI Drafting Viewport rendering exact origin-relative `f32`
  * vertex segments emitted by Rust `dc-render`, complete with isometric/ortho grid,
  * OSNAP markers, Ortho/Polar guides, clickable ViewCube (`TOP`/`FRONT`/`RIGHT`),
- * and live Z-up coordinate triad.
+ * live Z-up coordinate triad, layer colors/linetypes, annotations, and ISO/SNI Paper Layout.
  */
 export class DraftingViewport {
   private readonly canvas: HTMLCanvasElement;
@@ -112,6 +117,20 @@ export class DraftingViewport {
   private selectedEntityId: string | null = null;
   private secondaryEntityId: string | null = null;
   private previewActive = false;
+  private layoutMode: LayoutMode = 'model';
+  private paperDimsMm: [number, number] = [420, 297];
+  private paperSize: PaperSize = 'A3';
+  private paperTitle = 'Draften';
+  private projectionAngle: ProjectionAngle = 'first_angle_iso_sni';
+  private paperLayout: PaperLayout = {
+    scale_denom: 1,
+    viewport_center_mm: { x: 0, y: 0 },
+    show_border: true,
+    show_title_block: true,
+    drawn_by: 'Draften User',
+    drawing_no: 'DRF-001',
+    revision: 'R0',
+  };
 
   // Camera state (in pixels per mm & screen pan offset)
   private zoom = 2.6;
@@ -234,6 +253,23 @@ export class DraftingViewport {
     this.scheduleRender();
   }
 
+  public setLayoutMeta(meta: {
+    mode: LayoutMode;
+    paperDimsMm: [number, number];
+    paperSize: PaperSize;
+    title: string;
+    projection: ProjectionAngle;
+    layout: PaperLayout;
+  }): void {
+    this.layoutMode = meta.mode;
+    this.paperDimsMm = meta.paperDimsMm;
+    this.paperSize = meta.paperSize;
+    this.paperTitle = meta.title;
+    this.projectionAngle = meta.projection;
+    this.paperLayout = meta.layout;
+    this.scheduleRender();
+  }
+
   public setViewPreset(preset: ViewPreset): void {
     this.viewPreset = preset;
     this.anchorWorld = null;
@@ -329,6 +365,11 @@ export class DraftingViewport {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
+    if (this.layoutMode === 'paper') {
+      this.drawPaperLayout(ctx);
+      return;
+    }
+
     // 1. Clean drafting-paper background (token-driven)
     ctx.fillStyle = this.tokens.canvas;
     ctx.fillRect(0, 0, this.width, this.height);
@@ -342,9 +383,10 @@ export class DraftingViewport {
     this.drawPlaneAxes(ctx);
 
     // 4. Rust-extracted origin-relative geometry (`RenderScene`)
-    this.drawSceneGeometry(ctx);
+    this.drawSceneGeometry(ctx, false);
+    this.drawSceneTexts(ctx, false);
 
-    // 5. Rubber-band live preview while drawing Line/Circle
+    // 5. Rubber-band live preview while drawing
     this.drawActivePreview(ctx);
 
     // 6. Top-right clickable ViewCube
@@ -352,6 +394,180 @@ export class DraftingViewport {
 
     // 7. Bottom-left Z-up Coordinate Triad
     this.drawTriad(ctx);
+  }
+
+  private drawPaperLayout(ctx: CanvasRenderingContext2D): void {
+    const dark = this.isDark(this.tokens.panel);
+    ctx.fillStyle = dark ? '#1E2024' : '#C8CCD2';
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const [sheetW, sheetH] = this.paperDimsMm;
+    const padX = 28;
+    const padTop = 38;
+    const padBottom = 18;
+    const fitScale = Math.min(
+      (this.width - padX * 2) / sheetW,
+      (this.height - padTop - padBottom) / sheetH,
+    );
+    const sw = sheetW * fitScale;
+    const sh = sheetH * fitScale;
+    const ox = (this.width - sw) * 0.5;
+    const oy = padTop + (this.height - padTop - padBottom - sh) * 0.5;
+
+    ctx.save();
+    // Crisp paper drop shadow + pure white ISO 216 sheet
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(ox + 5, oy + 6, sw, sh);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(ox, oy, sw, sh);
+    ctx.strokeStyle = '#3A3A3C';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ox, oy, sw, sh);
+
+    const mLeft = 20 * fitScale;
+    const mOther = 10 * fitScale;
+    const bx = ox + mLeft;
+    const by = oy + mOther;
+    const bw = sw - mLeft - mOther;
+    const bh = sh - mOther * 2;
+
+    if (this.paperLayout.show_border) {
+      ctx.strokeStyle = '#1C1C1E';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(bx, by, bw, bh);
+    }
+
+    // Clip model geometry cleanly inside the sheet border scaled at 1 : scale_denom
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx + 1, by + 1, bw - 2, bh - 2);
+    ctx.clip();
+
+    const denom = Math.max(0.01, this.paperLayout.scale_denom || 1);
+    const paperZoom = fitScale / denom;
+    const vpCx = bx + bw * 0.46;
+    const vpCy = by + bh * 0.48;
+    const center = this.paperLayout.viewport_center_mm;
+
+    if (this.scene) {
+      const toPaper = (gx: number, gy: number): [number, number] => [
+        vpCx + (gx - center.x) * paperZoom,
+        vpCy - (gy - center.y) * paperZoom,
+      ];
+      for (const seg of this.scene.segments) {
+        const [x1, y1] = toPaper(seg.start_gpu[0], seg.start_gpu[1]);
+        const [x2, y2] = toPaper(seg.end_gpu[0], seg.end_gpu[1]);
+        ctx.beginPath();
+        ctx.setLineDash(this.dashPattern(seg.linetype));
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = this.resolveLayerColor(seg.color, false);
+        ctx.lineWidth = Math.max(0.75, seg.lineweight_mm * fitScale * 1.6);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const txt of this.scene.texts ?? []) {
+        const [tx, ty] = toPaper(txt.position_gpu[0], txt.position_gpu[1]);
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.rotate(-txt.rotation_rad);
+        ctx.fillStyle = this.resolveLayerColor(txt.color, false);
+        ctx.font = `600 ${Math.max(8, txt.height_mm * paperZoom)}px system-ui, -apple-system, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt.text, 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+
+    // ISO/SNI Title Block (Etiket Gambar) bottom-right
+    if (this.paperLayout.show_title_block) {
+      const tw = Math.min(bw * 0.56, 175 * fitScale);
+      const th = Math.min(bh * 0.24, 42 * fitScale);
+      const tx = bx + bw - tw;
+      const ty = by + bh - th;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(tx, ty, tw, th);
+      ctx.strokeStyle = '#1C1C1E';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(tx, ty, tw, th);
+
+      ctx.lineWidth = 0.8;
+      const r1 = ty + th * 0.45;
+      const r2 = ty + th * 0.74;
+      const c1 = tx + tw * 0.56;
+      const c2 = tx + tw * 0.78;
+      ctx.beginPath();
+      ctx.moveTo(tx, r1);
+      ctx.lineTo(tx + tw, r1);
+      ctx.moveTo(tx, r2);
+      ctx.lineTo(tx + tw, r2);
+      ctx.moveTo(c1, r1);
+      ctx.lineTo(c1, ty + th);
+      ctx.moveTo(c2, r1);
+      ctx.lineTo(c2, ty + th);
+      ctx.stroke();
+
+      const fsTitle = Math.max(9.5, Math.min(13, 5.2 * fitScale));
+      const fsMeta = Math.max(7.2, Math.min(9.5, 3.1 * fitScale));
+      ctx.fillStyle = '#1C1C1E';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${fsTitle}px system-ui, -apple-system, sans-serif`;
+      ctx.fillText(this.paperTitle, tx + 6, ty + th * 0.23);
+
+      ctx.font = `600 ${fsMeta}px system-ui, -apple-system, sans-serif`;
+      ctx.fillText(`Digambar: ${this.paperLayout.drawn_by}`, tx + 6, (r1 + r2) * 0.5);
+      ctx.fillText(`Skala 1:${this.paperLayout.scale_denom}`, c1 + 5, (r1 + r2) * 0.5);
+      ctx.fillText(this.paperSize, c2 + 5, (r1 + r2) * 0.5);
+
+      const projLabel =
+        this.projectionAngle === 'first_angle_iso_sni' ? 'ISO/SNI (E)' : 'ANSI (A)';
+      ctx.fillText(`No: ${this.paperLayout.drawing_no}`, tx + 6, (r2 + ty + th) * 0.5);
+      ctx.fillText(projLabel, c1 + 5, (r2 + ty + th) * 0.5);
+      ctx.fillText(`Rev ${this.paperLayout.revision}`, c2 + 5, (r2 + ty + th) * 0.5);
+    }
+
+    // Small paper readout badge top-left (auto-sized above sheet)
+    const badgeText = `KERTAS ${this.paperSize} (${sheetW}×${sheetH}) • 1:${this.paperLayout.scale_denom}`;
+    ctx.font = '600 10.5px ui-monospace, SFMono-Regular, monospace';
+    const badgeW = ctx.measureText(badgeText).width + 18;
+    ctx.fillStyle = 'rgba(28,28,30,0.82)';
+    ctx.beginPath();
+    ctx.roundRect(12, 8, badgeW, 22, 4);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText, 21, 19.5);
+    ctx.restore();
+  }
+
+  private dashPattern(lt?: LineType): number[] {
+    switch (lt) {
+      case 'dashed':
+      case 'hidden':
+        return [8, 5];
+      case 'dash_dot':
+        return [10, 4, 2, 4];
+      case 'center':
+        return [14, 4, 3, 4];
+      case 'dotted':
+        return [2, 4];
+      default:
+        return [];
+    }
+  }
+
+  private resolveLayerColor(
+    c: { r: number; g: number; b: number; a: number },
+    isCanvasDark: boolean,
+  ): string {
+    const isDefaultInk = c.r === 28 && c.g === 28 && c.b === 30;
+    if (isCanvasDark && isDefaultInk) {
+      return '#E8ECF1';
+    }
+    return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a / 255})`;
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D): void {
@@ -418,11 +634,11 @@ export class DraftingViewport {
     ctx.stroke();
   }
 
-  private drawSceneGeometry(ctx: CanvasRenderingContext2D): void {
+  private drawSceneGeometry(ctx: CanvasRenderingContext2D, forceLight: boolean): void {
     if (!this.scene) return;
-    const isCanvasDark = this.isDark(this.tokens.canvas);
-    const defaultStroke = isCanvasDark ? '#E8ECF1' : '#1C1C1E';
+    const isCanvasDark = forceLight ? false : this.isDark(this.tokens.canvas);
 
+    ctx.save();
     for (const seg of this.scene.segments) {
       const isSelected = seg.entity_id === this.selectedEntityId;
       const isSecondary = seg.entity_id === this.secondaryEntityId;
@@ -430,6 +646,7 @@ export class DraftingViewport {
       const [x2, y2] = this.project(seg.end_gpu[0], seg.end_gpu[1], seg.end_gpu[2]);
 
       ctx.beginPath();
+      ctx.setLineDash(this.dashPattern(seg.linetype));
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       if (isSelected) {
@@ -442,12 +659,41 @@ export class DraftingViewport {
         ctx.strokeStyle = this.tokens.highlight;
         ctx.lineWidth = 1.8;
       } else {
-        ctx.strokeStyle = defaultStroke;
-        ctx.lineWidth = Math.max(1.4, seg.lineweight_mm * 5.2);
+        ctx.strokeStyle = this.resolveLayerColor(seg.color, isCanvasDark);
+        ctx.lineWidth = Math.max(1.25, seg.lineweight_mm * 5.0);
       }
       ctx.lineCap = 'round';
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  private drawSceneTexts(ctx: CanvasRenderingContext2D, forceLight: boolean): void {
+    const texts = this.scene?.texts;
+    if (!texts || texts.length === 0) return;
+    const isCanvasDark = forceLight ? false : this.isDark(this.tokens.canvas);
+    const backing = forceLight ? '#FFFFFF' : this.tokens.canvas;
+
+    ctx.save();
+    for (const txt of texts) {
+      const [tx, ty] = this.project(txt.position_gpu[0], txt.position_gpu[1], txt.position_gpu[2]);
+      const pxHeight = Math.max(9.5, Math.min(26, txt.height_mm * this.zoom * 0.95));
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(-txt.rotation_rad);
+      ctx.font = `600 ${pxHeight}px system-ui, -apple-system, sans-serif`;
+      const tw = ctx.measureText(txt.text).width;
+      ctx.fillStyle = backing;
+      ctx.globalAlpha = 0.86;
+      ctx.fillRect(-tw * 0.5 - 3, -pxHeight * 0.58, tw + 6, pxHeight * 1.16);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = this.resolveLayerColor(txt.color, isCanvasDark);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt.text, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   private drawOsnapMarker(ctx: CanvasRenderingContext2D): void {

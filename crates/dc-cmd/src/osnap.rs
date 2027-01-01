@@ -262,6 +262,41 @@ pub fn find_osnap(
                     }
                 }
             }
+            EntityKind::DimensionLinear { p1, p2, .. } => {
+                if cfg.endpoint {
+                    consider(*p1, SnapKind::Endpoint, 1, Some(entity.id));
+                    consider(*p2, SnapKind::Endpoint, 1, Some(entity.id));
+                }
+            }
+            EntityKind::DimensionRadius { center, .. } => {
+                if cfg.center {
+                    consider(*center, SnapKind::Center, 2, Some(entity.id));
+                }
+            }
+            EntityKind::DimensionAngular { vertex, .. } => {
+                if cfg.endpoint {
+                    consider(*vertex, SnapKind::Endpoint, 1, Some(entity.id));
+                }
+            }
+            EntityKind::Text2D { position, .. } | EntityKind::BlockRef { position, .. } => {
+                if cfg.endpoint {
+                    consider(*position, SnapKind::Endpoint, 1, Some(entity.id));
+                }
+            }
+            EntityKind::Leader2D { points, .. } => {
+                if cfg.endpoint {
+                    if let Some(first) = points.first() {
+                        consider(*first, SnapKind::Endpoint, 1, Some(entity.id));
+                    }
+                }
+            }
+            EntityKind::Hatch2D { boundary, .. } => {
+                if cfg.endpoint {
+                    for p in boundary {
+                        consider(*p, SnapKind::Endpoint, 1, Some(entity.id));
+                    }
+                }
+            }
         }
     }
 
