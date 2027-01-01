@@ -438,13 +438,15 @@ fn load_initial_cli_arg(inner: &mut CoreInner) {
     let limits = SecurityLimits::default();
 
     let result = match ext.as_str() {
-        "drf" => load_dcore(&arg, limits).map(|loaded| {
-            let msg = match loaded.migrated_from_version {
-                Some(v) => format!("Opened {} (migrated v{}→v1)", arg.display(), v),
-                None => format!("Opened {}", arg.display()),
-            };
-            (loaded.document, Some(arg.clone()), msg)
-        }),
+        "drf" => load_dcore(&arg, limits)
+            .map(|loaded| {
+                let msg = match loaded.migrated_from_version {
+                    Some(v) => format!("Opened {} (migrated v{}→v1)", arg.display(), v),
+                    None => format!("Opened {}", arg.display()),
+                };
+                (loaded.document, Some(arg.clone()), msg)
+            })
+            .map_err(|e| e.to_string()),
         "dxf" => std::fs::read(&arg)
             .map_err(|e| e.to_string())
             .and_then(|bytes| import_dxf(&bytes, limits).map_err(|e| e.to_string()))
