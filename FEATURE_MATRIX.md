@@ -54,13 +54,13 @@
 | F-108 | Anotasi: teks tunggal/paragraf, tabel, simbol teknik, revisi cloud | 2B | sebagian | `Text2D` & `Leader2D` teruji di Model/Paper space; *paragraf multi-baris, tabel, simbol teknik, & revisi cloud* belum |
 | F-109 | Hatch, pola gradien, pengisian batas otomatis & deteksi island | 2B | sebagian | Clipper scanline `f64` untuk 5 pola (`diagonal`, `cross`, `horizontal`, `vertical`, `grid`) + rotasi + batas aman 2.000 garis teruji; *gradient, auto boundary pick, & island* belum |
 | F-110 | Model space & Paper space/Layout (kertas A4–A0, viewport berskala, title block) | 2B | teruji | Toggle Model/Kertas, A4–A0 ISO 216, margin jilid `20 mm`, skala `1:1`/`1:2`/`1:5`/kustom, etiket ISO/SNI, & persistensi `.drf` teruji (`stage2b_paper_layout_a3.png`) |
-| F-111 | Cetak / Plot berskala & plot style (CTB/STB) | 2 | belum | Export PDF vektor |
+| F-111 | Cetak / Plot berskala & plot style (CTB/STB) | 2C | sebagian | Ekspor PDF 1.4 vektor berskala `mm→pt` A4–A0 + etiket ISO/SNI + warna/dash teruji; *plot style CTB/STB & dialog cetak OS* belum |
 | F-112 | Command line penuh dengan alias, riwayat, autocomplete, & ekspresi matematika | 2B | sebagian | Alias ID/EN, 30+ perintah 2A/2B, & riwayat ringkas teruji; *autocomplete & math expression evaluator* belum |
 | F-113 | Utilitas pembersih gambar (hapus duplikat/overlap, purge, audit) | 2 | belum | Tanpa salin kode luar |
-| F-114 | Impor & ekspor DXF (validasi ketat, batas ukuran, uji file rusak) | 2 | belum | Clean-room / MIT crate |
-| F-115 | Impor & ekspor SVG (sanitasi XSS: blok `<script>`, `on*`, URL eksternal) | 2 | belum | Aman |
-| F-116 | Impor & ekspor PDF vektor (skala akurat) | 2 | belum | Perlu eval library Apache/MIT |
-| F-117 | Impor/ekspor DWG (melalui bridge eksternal opsional) | 2 | belum | **Risiko lisensi:** LibreDWG (GPL-3.0) atau ODA Converter (freeware tertutup). Keterbatasan DWG penuh dilaporkan jujur. |
+| F-114 | Impor & ekspor DXF (validasi ketat, batas ukuran, uji file rusak) | 2C | sebagian | ASCII DXF R12/AC1009 clean-room, validasi ukuran/UTF-8/binary/cap, roundtrip UI & fuzz 500 iterasi teruji; *parsing warna ACI/linetype `TABLES`, `BLOCK`/`DIMENSION` native, & DXF biner* belum |
+| F-115 | Impor & ekspor SVG (sanitasi XSS: blok `<script>`, `on*`, URL eksternal) | 2C | teruji | Ekspor SVG `mm` + etiket ISO/SNI teruji render Chromium; impor memblokir `<script>`, `on*`, `<foreignObject>`, `<!DOCTYPE`/`<!ENTITY`, `http(s)/file/javascript/data`, nesting bomb + HTTP `422` & fuzz 500 iterasi |
+| F-116 | Impor & ekspor PDF vektor (skala akurat) | 2C | sebagian | Ekspor PDF 1.4 vektor murni Rust (`MediaBox` A3/A4–A0 `mm→pt`, border, etiket ISO/SNI) teruji; *impor PDF* belum |
+| F-117 | Impor/ekspor DWG (melalui bridge eksternal opsional) | 2C | sebagian | Bridge subprocess opsional **LibreDWG** (GPL-3.0, timeout 30s, 0 link GPL di inti) + deteksi jujur di `/api/dwg/status` & UI teruji; konversi DWG nyata belum diuji karena **LibreDWG belum terpasang di VM** |
 
 ---
 
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (akhir Tahap 2B): **21 / 136 fitur** berstatus `teruji`, **17 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`, `F-102`, `F-103`, `F-104`, `F-105`, `F-106`, `F-107`, `F-108`, `F-109`, `F-112`), **98 / 136** `belum` — menunggu persetujuan masuk **Tahap 2C**.*
+*Ringkasan progres saat ini (akhir Tahap 2C — penutup Tahap 2): **22 / 136 fitur** berstatus `teruji`, **21 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`), **93 / 136** `belum` — menunggu persetujuan masuk **Tahap 3**.*

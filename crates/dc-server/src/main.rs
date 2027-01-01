@@ -3,7 +3,10 @@
 
 use dc_cmd::{find_osnap, CommandBus, CommandEnvelope, CommandSource, OsnapConfig};
 use dc_doc::Document;
-use dc_io::{load_dcore, save_dcore_atomic, SecurityLimits};
+use dc_io::{
+    export_dwg_via_bridge, export_dxf, export_pdf, export_svg, import_dwg_via_bridge, import_dxf,
+    import_svg, load_dcore, probe_libredwg, save_dcore_atomic, SecurityLimits,
+};
 use dc_math::Point2;
 use dc_render::{extract_scene, RenderScene, DEFAULT_CIRCLE_SEGMENTS};
 use serde::{Deserialize, Serialize};
@@ -13,6 +16,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024; // 2 MiB local API bound
+
+#[derive(Debug, Deserialize)]
+struct ExportReq {
+    format: String,
+    path: String,
+}
 
 #[derive(Debug, Deserialize)]
 struct SnapReq {
@@ -326,6 +335,122 @@ fn route_request(
                 req.config.unwrap_or_default(),
             );
             serialize_ok(&serde_json::json!({ "snap": hit }))
+        }
+        ("GET", "/api/dwg/status") => serialize_ok(&probe_libredwg()),
+        ("POST", "/api/export") => {
+            let req: ExportReq = match serde_json::from_slice(body) {
+                Ok(v) => v,
+                Err(e) => return ("400 Bad Request", err_json(&e.to_string())),
+            };
+            let target = PathBuf::from(req.path.trim());
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let fmt = req.format.trim().to_ascii_lowercase();
+            let Ok(guard) = state.lock() else {
+                return ("500 Internal Server Error", err_json("state lock poisoned"));
+            };
+            let doc = guard.bus.visible_document();
+            match fmt.as_str() {
+                "dxf" => {
+                    let data = export_dxf(doc);
+                    let bytes = data.as_bytes();
+                    match std::fs::write(&target, bytes) {
+                        Ok(()) => serialize_ok(&serde_json::json!({
+                            "format": "dxf",
+                            "exported_path": target.display().to_string(),
+                            "bytes_written": bytes.len(),
+                        })),
+                        Err(e) => ("422 Unprocessable Entity", err_json(&e.to_string())),
+                    }
+                }
+                "svg" => {
+                    let data = export_svg(doc);
+                    let bytes = data.as_bytes();
+                    match std::fs::write(&target, bytes) {
+                        Ok(()) => serialize_ok(&serde_json::json!({
+                            "format": "svg",
+                            "exported_path": target.display().to_string(),
+                            "bytes_written": bytes.len(),
+                        })),
+                        Err(e) => ("422 Unprocessable Entity", err_json(&e.to_string())),
+                    }
+                }
+                "pdf" => match export_pdf(doc) {
+                    Ok(bytes) => match std::fs::write(&target, &bytes) {
+                        Ok(()) => serialize_ok(&serde_json::json!({
+                            "format": "pdf",
+                            "exported_path": target.display().to_string(),
+                            "bytes_written": bytes.len(),
+                        })),
+                        Err(e) => ("422 Unprocessable Entity", err_json(&e.to_string())),
+                    },
+                    Err(e) => ("422 Unprocessable Entity", err_json(&e.to_string())),
+                },
+                "dwg" => match export_dwg_via_bridge(doc, &target) {
+                    Ok(saved) => {
+                        let size = std::fs::metadata(&saved).map(|m| m.len()).unwrap_or(0);
+                        serialize_ok(&serde_json::json!({
+                            "format": "dwg",
+                            "exported_path": saved.display().to_string(),
+                            "bytes_written": size,
+                        }))
+                    }
+                    Err(e) => ("501 Not Implemented", err_json(&e.to_string())),
+                },
+                _ => (
+                    "400 Bad Request",
+                    err_json("unsupported export format (expected dxf|svg|pdf|dwg)"),
+                ),
+            }
+        }
+        ("POST", "/api/import") => {
+            let req: PathReq = match serde_json::from_slice(body) {
+                Ok(v) => v,
+                Err(e) => return ("400 Bad Request", err_json(&e.to_string())),
+            };
+            let target = PathBuf::from(req.path.trim());
+            let ext = target
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let limits = SecurityLimits::default();
+            let imported = match ext.as_str() {
+                "dxf" => match std::fs::read(&target) {
+                    Ok(bytes) => match import_dxf(&bytes, limits) {
+                        Ok(d) => d,
+                        Err(e) => return ("422 Unprocessable Entity", err_json(&e.to_string())),
+                    },
+                    Err(e) => return ("422 Unprocessable Entity", err_json(&e.to_string())),
+                },
+                "svg" => match std::fs::read(&target) {
+                    Ok(bytes) => match import_svg(&bytes, limits) {
+                        Ok(d) => d,
+                        Err(e) => return ("422 Unprocessable Entity", err_json(&e.to_string())),
+                    },
+                    Err(e) => return ("422 Unprocessable Entity", err_json(&e.to_string())),
+                },
+                "dwg" => match import_dwg_via_bridge(&target, limits) {
+                    Ok(d) => d,
+                    Err(e) => return ("501 Not Implemented", err_json(&e.to_string())),
+                },
+                _ => {
+                    return (
+                        "400 Bad Request",
+                        err_json("unsupported import extension (expected .dxf|.svg|.dwg)"),
+                    )
+                }
+            };
+            let Ok(mut guard) = state.lock() else {
+                return ("500 Internal Server Error", err_json("state lock poisoned"));
+            };
+            guard.bus.replace_document(imported);
+            guard.current_file_path = None;
+            serialize_ok(&serde_json::json!({
+                "format": ext,
+                "state": guard.snapshot(),
+            }))
         }
         _ => ("404 Not Found", err_json("endpoint not found")),
     }

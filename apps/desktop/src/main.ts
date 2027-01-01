@@ -882,8 +882,41 @@ class DraftenApp {
       }
       case 'view':
         return viewPanel + precisionPanel + previewPanel;
-      case 'file':
-        return docPanel + previewPanel;
+      case 'file': {
+        const isId = this.locale === 'id';
+        const io2dPanel = `
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn" data-act="export-dxf" type="button">
+                ${renderIcon('save', 'create')}
+                <span>DXF</span>
+              </button>
+              <button class="tool-btn" data-act="export-svg" type="button">
+                ${renderIcon('save', 'precision')}
+                <span>SVG</span>
+              </button>
+              <button class="tool-btn" data-act="export-pdf" type="button">
+                ${renderIcon('paperLayout', 'annotate')}
+                <span>PDF</span>
+              </button>
+              <button class="tool-btn" data-act="import-dxf" type="button">
+                ${renderIcon('open', 'mono')}
+                <span>${isId ? 'Impor DXF' : 'Import DXF'}</span>
+              </button>
+              <button class="tool-btn" data-act="import-svg" type="button">
+                ${renderIcon('open', 'mono')}
+                <span>${isId ? 'Impor SVG' : 'Import SVG'}</span>
+              </button>
+              <button class="tool-btn" data-act="dwg-status" type="button">
+                ${renderIcon('migrate', 'modify')}
+                <span>DWG Bridge</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Ekspor / Impor 2D Aman' : 'Safe 2D Export / Import'}</div>
+          </div>
+        `;
+        return docPanel + io2dPanel + previewPanel;
+      }
       default:
         return createPanel;
     }
@@ -1003,6 +1036,24 @@ class DraftenApp {
             break;
           case 'load-v1':
             void this.loadFile(FIXTURE_V1_PATH);
+            break;
+          case 'export-dxf':
+            void this.exportIo('dxf');
+            break;
+          case 'export-svg':
+            void this.exportIo('svg');
+            break;
+          case 'export-pdf':
+            void this.exportIo('pdf');
+            break;
+          case 'import-dxf':
+            void this.importIo('/home/antigravity/vanan4744-afk/-DraftCore/target/draften_export.dxf');
+            break;
+          case 'import-svg':
+            void this.importIo('/home/antigravity/vanan4744-afk/-DraftCore/target/draften_export.svg');
+            break;
+          case 'dwg-status':
+            void this.checkDwgBridge();
             break;
           case 'unit-mm':
           case 'unit-cm':
@@ -2514,11 +2565,26 @@ class DraftenApp {
           return this.setPaper(p as PaperSize);
         }
       }
+      if (cmd === 'export' && parts[1]) {
+        const fmt = parts[1].toLowerCase();
+        if (fmt === 'dxf' || fmt === 'svg' || fmt === 'pdf' || fmt === 'dwg') {
+          await this.exportIo(fmt, parts[2]);
+          return;
+        }
+      }
+      if (cmd === 'import' && parts[1]) {
+        await this.importIo(parts[1]);
+        return;
+      }
+      if (cmd === 'dwg') {
+        await this.checkDwgBridge();
+        return;
+      }
       if (cmd === 'save') return this.saveFile(parts[1]);
       if (cmd === 'load' && parts[1]) return this.loadFile(parts[1]);
       if (cmd === 'help' || cmd === 'bantuan') {
         this.logMessage(
-          'line | polyline | circle | arc | ellipse | polygon | spline | move | copy | rotate | scale | mirror | offset | trim | extend | fillet | chamfer | layer | block | dim | dimr | dimd | dima | text | leader | hatch | layout | paper | save | load',
+          'line | polyline | circle | arc | ellipse | polygon | spline | move | copy | rotate | scale | mirror | offset | trim | extend | fillet | chamfer | layer | block | dim | dimr | dimd | dima | text | leader | hatch | layout | paper | export dxf|svg|pdf|dwg | import <path> | dwg | save | load',
         );
         return;
       }
@@ -2669,6 +2735,40 @@ class DraftenApp {
       const next = await draftenApi.setPaperLayout({ ...cur, scale_denom: denom }, 'ui');
       this.applyServerState(next);
       this.logMessage(`Plot scale → 1:${denom}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async exportIo(format: 'dxf' | 'svg' | 'pdf' | 'dwg', customPath?: string) {
+    try {
+      const target =
+        customPath ?? `/home/antigravity/vanan4744-afk/-DraftCore/target/draften_export.${format}`;
+      const res = await draftenApi.exportFile(format, target);
+      this.logMessage(
+        `${format.toUpperCase()} exported (${res.bytes_written} B) → ${res.exported_path}`,
+      );
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async importIo(path: string) {
+    try {
+      const res = await draftenApi.importFile(path);
+      this.applyServerState(res.state);
+      this.logMessage(
+        `Imported ${res.format.toUpperCase()} (${res.state.entity_count} entities) from ${path}`,
+      );
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async checkDwgBridge() {
+    try {
+      const st = await draftenApi.dwgStatus();
+      this.logMessage(this.locale === 'id' ? st.message_id : st.message_en);
     } catch (err) {
       this.logMessage(`Error: ${String(err)}`);
     }

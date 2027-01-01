@@ -457,4 +457,32 @@ export const draftenApi = {
     });
     return res.state;
   },
+
+  dwgStatus(): Promise<{
+    available: boolean;
+    dwg2dxf_path: string | null;
+    dxf2dwg_path: string | null;
+    license_note: string;
+    message_id: string;
+    message_en: string;
+  }> {
+    return requestJson('/api/dwg/status');
+  },
+
+  exportFile(
+    format: 'dxf' | 'svg' | 'pdf' | 'dwg',
+    path: string,
+  ): Promise<{ format: string; exported_path: string; bytes_written: number }> {
+    return requestJson('/api/export', {
+      method: 'POST',
+      body: JSON.stringify({ format, path }),
+    });
+  },
+
+  importFile(path: string): Promise<{ format: string; state: ServerState }> {
+    return requestJson('/api/import', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    });
+  },
 };

@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 2B selesai & teruji lokal (Rust 27 tes + UI build + Playwright E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 2C.**  
+> Status: **Tahap 2C (penutup Tahap 2) selesai & teruji lokal (Rust 34 tes + fuzz DXF/SVG + PDF + UI E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 3.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/-DraftCore` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia).
 
@@ -391,6 +391,28 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
   - Sub-item yang belum masuk 2B ditandai `sebagian` di `FEATURE_MATRIX.md`: *freeze/filter/group* layer (`F-105`), *dynamic block/atribut/XRef* (`F-106`), *ordinate/baseline/chain* & *dimension style manager* (`F-107`), *paragraf/tabel/simbol/revisi cloud* (`F-108`), *gradient/auto-boundary pick/island* hatch (`F-109`), *autocomplete/math expression* CLI (`F-112`).
   - Klik `Dim`/`Hatch` pada tab `Anotasi` menempatkan contoh anotasi parametrik langsung via CLI/Command Bus (interaksi drag 2-titik dimensi khusus dapat disempurnakan setelah Tahap 2C); parameter bebas tersedia lengkap lewat CLI.
   - Hanya diuji di **Linux Ubuntu 24.04 + Chromium Playwright** (belum Windows/macOS/Android fisik; `tauri build` lokal masih menunggu `libwebkit2gtk-4.1-dev` / runner CI).
+
+### Tahap 2C — 2027-01-01 (Penutup Tahap 2)
+- **Status Git sebelumnya:** commit `6d81f62` (2B) telah di-push ke `origin/main` (`d9dd5cc..6d81f62`).
+- **Keputusan arsitektur:**
+  - Seluruh parser/writer **DXF**, **SVG**, **PDF vektor 1.4**, dan *bridge* subprocess **LibreDWG** ditulis **clean-room murni Rust** tanpa dependensi crate eksternal baru (**0 dependensi baru**; hanya menambah tautan internal `dc-io -> dc-render` agar tessellation hatch/dimensi/blok tidak terduplikasi).
+  - **DXF (`crates/dc-io/src/dxf.rs`):** subset ASCII R12/AC1009 (`LINE`, `CIRCLE`, `ARC`, `POLYLINE`/`LWPOLYLINE`, `ELLIPSE`, `TEXT`, `LAYER`), menolak DXF biner, non-UTF-8, file berlebih, dan batas entitas.
+  - **SVG (`crates/dc-io/src/svg.rs`):** ekspor ukuran fisik `mm` + margin jilid `20 mm` + etiket ISO/SNI; impor dilindungi `validate_svg_security()` yang memblokir `<!DOCTYPE`/`<!ENTITY`, `<script>`, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, `<style>`, `<image>`, `<animate>`, `<handler>`, atribut `on*=`, dan URI eksternal/berbahaya (`http://`, `https://`, `file://`, `ftp://`, `javascript:`, `vbscript:`, `data:`, `xlink:href`), hanya mengizinkan string standar `xmlns="http://www.w3.org/2000/svg"`.
+  - **PDF Vektor (`crates/dc-io/src/pdf.rs`):** writer PDF 1.4 murni Rust (`mm → pt = 72/25.4`), `MediaBox` akurat `A4–A0`, warna RGB layer, `dash pattern`, etiket ISO/SNI, font Helvetica Type1.
+  - **DWG Bridge (`crates/dc-io/src/dwg_bridge.rs`):** isolasi lisensi GPL-3.0 ketat lewat subprocess `dwg2dxf`/`dxf2dwg` dengan timeout `30 s` dan deteksi jujur bila LibreDWG belum terpasang.
+  - Endpoint server baru: `GET /api/dwg/status`, `POST /api/export`, `POST /api/import`. UI panel **`Ekspor / Impor 2D Aman`** ditempatkan rapi di tab **`Berkas`** (`docScrollW = 1280px`).
+- **Bukti uji (Linux Ubuntu 24.04 + Chromium Playwright):**
+  - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` — **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets` — **34 passed, 0 failed** (termasuk `io_2d_security`: 7 tes baru mencakup 10 vektor XSS/XXE/SSRF SVG, penolakan DXF biner/UTF-8/size, fuzz mutasi deterministik DXF+SVG 1.000 iterasi, PDF `MediaBox [0 0 1190.551 841.890]`, dan `probe_libredwg`).
+  - `npm run build` (`tsc --noEmit && vite build`) — lolos (`714 ms`, JS `128.85 kB`, CSS `16.28 kB`).
+  - Playwright E2E `test_stage2c.py` (`1280×720`) — **`ALL_STAGE_2C_E2E_PASSED`**: ekspor DXF (`4.294 B`), SVG (`13.302 B`), PDF (`9.721 B`), penolakan `evil_xss.svg` HTTP `422`, render langsung SVG di Chromium, re-impor DXF (`42` entitas, `5` layer) & SVG, pesan jujur LibreDWG, regresi `v0→v1`, `FILE_TAB_METRICS: 1280/1280`, 0 console/page/network errors.
+  - Screenshot nyata terverifikasi secara visual: `stage2c_file_tab_io.png`, `stage2c_svg_preview.png`, `stage2c_reimported_dxf.png`.
+- **Batasan tersisa (laporan jujur):**
+  - **LibreDWG belum terpasang** di VM Linux ini, sehingga konversi DWG nyata via subprocess belum diuji end-to-end (status & error `ToolNotInstalled` sudah teruji).
+  - Impor DXF saat ini mem-parse geometri & nama layer dari `ENTITIES` (warna ACI/linetype dari `TABLES`, `BLOCK`/`DIMENSION` native, serta DXF biner belum).
+  - **Impor PDF vektor**, *plot style* `CTB/STB`, dialog cetak OS, dan utilitas pembersih gambar `F-113` (`purge`/`overkill`/`audit`) belum diimplementasikan.
+  - Hanya diuji di **Linux Ubuntu 24.04 + Chromium Playwright** (belum Windows/macOS/Android fisik; `tauri build` lokal masih menunggu `libwebkit2gtk-4.1-dev` / runner CI).
+  - Open CASCADE (`occt`) belum terpasang lokal — perlu keputusan arsitektur/strategi build sebelum masuk **Tahap 3**.
 
 
 

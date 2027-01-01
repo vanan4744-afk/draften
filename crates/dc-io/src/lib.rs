@@ -1,16 +1,26 @@
 //! Draften versioned native file I/O (`.drf`), migrations, atomic save, and security guards.
 
 pub mod autosave;
+pub mod dwg_bridge;
+pub mod dxf;
 pub mod format;
 pub mod limits;
+pub mod pdf;
+pub mod svg;
 
 pub use autosave::{clear_autosave, list_recovery_files, recover_latest, write_autosave};
+pub use dwg_bridge::{
+    export_dwg_via_bridge, import_dwg_via_bridge, probe_libredwg, DwgBridgeStatus, DwgError,
+};
+pub use dxf::{export_dxf, import_dxf, DxfError};
 pub use format::{
     backup_path_for, encode_dcore, load_dcore, load_dcore_from_bytes, migrate_scene_bytes,
     save_dcore_atomic, sha256_hex, Checksums, IoError, LoadedDocument, Manifest, APP_NAME,
     CHECKSUMS_ENTRY, MANIFEST_ENTRY, SCENE_ENTRY,
 };
 pub use limits::{check_json_depth, LimitError, SecurityLimits};
+pub use pdf::{export_pdf, PdfError};
+pub use svg::{export_svg, import_svg, validate_svg_security, SvgError};
 
 #[cfg(test)]
 mod tests {
