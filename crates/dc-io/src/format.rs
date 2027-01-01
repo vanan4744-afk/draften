@@ -169,6 +169,7 @@ pub fn migrate_scene_bytes(
             layers,
             entities: legacy.entities,
             blocks: std::collections::BTreeMap::new(),
+            feature_dag: dc_doc::FeatureDag::new(),
         };
         return Ok((doc, Some(0)));
     }

@@ -521,7 +521,7 @@ html[data-mode='simple'] .side-dock {
 
 .dock-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-bottom: 1px solid var(--dc-border);
   background: color-mix(in srgb, var(--dc-ribbon-bg) 60%, var(--dc-panel-bg));
 }
@@ -530,16 +530,24 @@ html[data-mode='simple'] .side-dock {
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 6px 2px;
-  font-size: 10.5px;
+  padding: 6px 1px;
+  font-size: 9.8px;
   font-weight: 600;
   color: var(--dc-text-muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 .dock-tab.active {
   color: var(--dc-text);
   border-bottom-color: var(--dc-highlight);
   background: var(--dc-panel-bg);
+}
+.tab-cnt {
+  display: inline-block;
+  margin-left: 2px;
+  font-size: 9px;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
 }
 
 .layer-card {
@@ -798,9 +806,108 @@ html[data-mode='simple'] .side-dock {
   touch-action: none;
 }
 
-.preview-banner {
+.viewport-canvas[hidden] {
+  display: none;
+}
+
+.vp-mode-hud {
   position: absolute;
   top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 6;
+}
+
+.vp-mode-chip {
+  border: 1px solid var(--dc-border);
+  background: color-mix(in srgb, var(--dc-panel-bg) 90%, transparent);
+  color: var(--dc-text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.vp-mode-chip.active {
+  color: var(--dc-text);
+  border-color: var(--dc-highlight);
+  background: color-mix(in srgb, var(--dc-highlight) 16%, var(--dc-panel-bg));
+}
+
+.vp-backend-badge {
+  border: 1px solid var(--dc-border);
+  background: color-mix(in srgb, var(--dc-panel-bg) 88%, transparent);
+  color: var(--dc-text-muted);
+  font-size: 10px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.vp-pick-toast {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  border: 1px solid var(--dc-highlight);
+  background: color-mix(in srgb, var(--dc-panel-bg) 94%, transparent);
+  color: var(--dc-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 5px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.dag-stat-bar {
+  font-size: 10px;
+  color: var(--dc-text-muted);
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--dc-border);
+  margin-bottom: 6px;
+}
+
+.dag-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-transform: uppercase;
+}
+.dag-badge.clean {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+.dag-badge.dirty {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+.solver-status-card {
+  border: 1px solid var(--dc-border);
+  border-radius: 5px;
+  padding: 6px;
+  font-size: 10.5px;
+  background: color-mix(in srgb, var(--dc-canvas-bg) 45%, var(--dc-panel-bg));
+}
+.solver-status-card.conflicting {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.1);
+}
+.solver-status-card.fully {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.preview-banner {
+  position: absolute;
+  top: 42px;
   left: 10px;
   display: flex;
   align-items: center;

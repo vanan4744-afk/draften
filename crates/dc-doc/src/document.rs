@@ -3,6 +3,7 @@
 //! All mutations in production MUST flow through `dc_cmd::CommandBus::execute`.
 
 use crate::block::{BlockDef, BlockId};
+use crate::dag::FeatureDag;
 use crate::drafting::{LayoutMode, PaperLayout, PaperOrientation, PaperSize, ProjectionAngle};
 use crate::entity::{
     ColorRgba, Entity, EntityId, EntityKind, GeometryError, Layer, LayerId, LineType, RationaleNote,
@@ -88,6 +89,8 @@ pub struct Document {
     pub entities: BTreeMap<EntityId, Entity>,
     #[serde(default)]
     pub blocks: BTreeMap<BlockId, BlockDef>,
+    #[serde(default)]
+    pub feature_dag: FeatureDag,
 }
 
 impl Document {
@@ -103,6 +106,7 @@ impl Document {
             layers,
             entities: BTreeMap::new(),
             blocks: BTreeMap::new(),
+            feature_dag: FeatureDag::new(),
         }
     }
 

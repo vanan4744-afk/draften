@@ -8,6 +8,8 @@ rust-version.workspace = true
 [dependencies]
 dc-math.workspace = true
 dc-doc.workspace = true
+dc-kernel-ffi.workspace = true
+dc-solver.workspace = true
 dc-cmd = { path = "../dc-cmd" }
 dc-io = { path = "../dc-io" }
 dc-render = { path = "../dc-render" }

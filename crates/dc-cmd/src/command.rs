@@ -2,10 +2,11 @@
 
 use chrono::{DateTime, Utc};
 use dc_doc::{
-    BlockDef, BlockId, ColorRgba, EntityId, EntityKind, LayerId, LayoutMode, LineType, PaperLayout,
-    PaperOrientation, PaperSize, ProjectionAngle, RationaleNote,
+    BlockDef, BlockId, ColorRgba, EntityId, EntityKind, FeatureNodeId, LayerId, LayoutMode,
+    LineType, PaperLayout, PaperOrientation, PaperSize, PrimitiveSpec, ProjectionAngle,
+    RationaleNote,
 };
-use dc_math::{DisplayUnit, FloatingOrigin, Point2};
+use dc_math::{DisplayUnit, FloatingOrigin, Point2, Point3};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -186,6 +187,31 @@ pub enum CommandPayload {
     SetOriginOffset {
         origin: FloatingOrigin,
     },
+    AddSolidPrimitive {
+        #[serde(default = "FeatureNodeId::new")]
+        id: FeatureNodeId,
+        name: String,
+        primitive: PrimitiveSpec,
+        #[serde(default)]
+        origin_mm: Point3,
+        #[serde(default = "default_solid_color")]
+        color: [u8; 4],
+        #[serde(default)]
+        depends_on: Vec<FeatureNodeId>,
+    },
+    UpdateSolidPrimitive {
+        id: FeatureNodeId,
+        primitive: PrimitiveSpec,
+        #[serde(default)]
+        origin_mm: Option<Point3>,
+    },
+    DeleteFeature {
+        id: FeatureNodeId,
+    },
+    SetParameter {
+        id: FeatureNodeId,
+        value_mm: f64,
+    },
 }
 
 fn default_lineweight_mm() -> f64 {
@@ -198,6 +224,10 @@ fn default_true() -> bool {
 
 fn default_one() -> f64 {
     1.0
+}
+
+fn default_solid_color() -> [u8; 4] {
+    [120, 148, 178, 255]
 }
 
 impl CommandPayload {
@@ -230,6 +260,10 @@ impl CommandPayload {
             Self::SetPaper { .. } => "set_paper",
             Self::SetProjectionAngle { .. } => "set_projection_angle",
             Self::SetOriginOffset { .. } => "set_origin_offset",
+            Self::AddSolidPrimitive { .. } => "add_solid_primitive",
+            Self::UpdateSolidPrimitive { .. } => "update_solid_primitive",
+            Self::DeleteFeature { .. } => "delete_feature",
+            Self::SetParameter { .. } => "set_parameter",
         }
     }
 }

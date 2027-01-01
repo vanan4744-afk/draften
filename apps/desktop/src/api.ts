@@ -5,8 +5,11 @@ import type {
   DisplayUnit,
   PaperOrientation,
   PaperSize,
+  PickHit,
+  PrimitiveSpec,
   ProjectionAngle,
   ServerState,
+  SolverDemoResponse,
 } from './types';
 
 function getInternalsInvoke():
@@ -583,6 +586,89 @@ export const draftenApi = {
     return invokeOrFetch('import_file', { path }, '/api/import', {
       method: 'POST',
       body: JSON.stringify({ path }),
+    });
+  },
+
+  addSolidPrimitive(
+    name: string,
+    primitive: PrimitiveSpec,
+    originMm: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 },
+    color: [number, number, number, number] = [96, 146, 206, 255],
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'add_solid_primitive',
+          name,
+          primitive,
+          origin_mm: originMm,
+          color,
+          depends_on: [],
+        },
+        source,
+        `3D ${name}`,
+      ),
+    );
+  },
+
+  updateSolidPrimitive(
+    id: string,
+    primitive: PrimitiveSpec,
+    originMm?: { x: number; y: number; z: number },
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'update_solid_primitive',
+          id,
+          primitive,
+          origin_mm: originMm ?? null,
+        },
+        source,
+        `Update 3D ${primitive.shape}`,
+      ),
+    );
+  },
+
+  deleteFeature(id: string, source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope({ cmd: 'delete_feature', id }, source, 'Delete 3D feature'),
+    );
+  },
+
+  /** Zero-JSON binary mesh fetch (`DRFM` raw little-endian bytes, zero JSON/base64). */
+  async getSceneMeshBinary(): Promise<ArrayBuffer> {
+    if (isTauriRuntime()) {
+      const res = await callTauri<ArrayBuffer | Uint8Array>('get_scene_mesh_binary');
+      if (res instanceof ArrayBuffer) return res;
+      if (res instanceof Uint8Array) {
+        return res.buffer.slice(res.byteOffset, res.byteOffset + res.byteLength) as ArrayBuffer;
+      }
+      throw new Error('Unexpected binary mesh IPC response');
+    }
+    const resp = await fetch('/api/mesh-binary');
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} fetching /api/mesh-binary`);
+    }
+    return resp.arrayBuffer();
+  },
+
+  pick3d(
+    origin: [number, number, number],
+    direction: [number, number, number],
+  ): Promise<{ hit: PickHit | null }> {
+    return invokeOrFetch('pick_3d_ray', { origin, direction }, '/api/pick3d', {
+      method: 'POST',
+      body: JSON.stringify({ origin, direction }),
+    });
+  },
+
+  solveSketchDemo(mode: 'under' | 'fully' | 'over' | 'conflicting'): Promise<SolverDemoResponse> {
+    return invokeOrFetch('solve_sketch_demo', { mode }, '/api/solver/check', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
     });
   },
 };

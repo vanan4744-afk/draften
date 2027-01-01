@@ -8,8 +8,12 @@ use dc_io::{
     import_dxf, import_svg, load_dcore, load_dcore_from_bytes, probe_libredwg, save_dcore_atomic,
     SecurityLimits,
 };
+use dc_kernel_ffi::{AnalyticalKernel, GeometryKernel, TessellationCache};
 use dc_math::Point2;
-use dc_render::{extract_scene, RenderScene, DEFAULT_CIRCLE_SEGMENTS};
+use dc_render::{
+    build_scene_mesh_packet, extract_scene, MeshBvh, RenderScene, DEFAULT_CIRCLE_SEGMENTS,
+};
+use dc_solver::{Constraint2D, SketchSystem2D};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -17,6 +21,26 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024; // 8 MiB local API bound
+const DEFAULT_MESH_DEFLECTION_MM: f64 = 0.2;
+
+#[derive(Debug, Deserialize)]
+struct Pick3dReq {
+    origin: [f64; 3],
+    direction: [f64; 3],
+}
+
+#[derive(Debug, Deserialize)]
+struct SolverDemoReq {
+    mode: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MeshCacheStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub cached_entries: usize,
+    pub kernel_backend: &'static str,
+}
 
 #[derive(Debug, Deserialize)]
 struct ExportReq {
@@ -65,6 +89,7 @@ pub struct StateResponse {
     pub recent_commands: Vec<CommandLogItem>,
     pub current_file_path: Option<String>,
     pub macro_recording: bool,
+    pub mesh_cache_stats: MeshCacheStats,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,6 +117,8 @@ pub struct AppState {
     pub bus: CommandBus,
     pub current_file_path: Option<PathBuf>,
     pub macro_recording: bool,
+    pub kernel: AnalyticalKernel,
+    pub tess_cache: TessellationCache,
 }
 
 impl AppState {
@@ -100,6 +127,8 @@ impl AppState {
             bus: CommandBus::new(doc),
             current_file_path: None,
             macro_recording: false,
+            kernel: AnalyticalKernel::new(),
+            tess_cache: TessellationCache::new(),
         }
     }
 
@@ -110,6 +139,7 @@ impl AppState {
             .paper_size
             .oriented_mm(doc.metadata.paper_orientation);
         let render_scene = extract_scene(&doc, DEFAULT_CIRCLE_SEGMENTS);
+        let (hits, misses, cached_entries) = self.tess_cache.stats();
         let recent_commands = self
             .bus
             .committed_log()
@@ -140,6 +170,12 @@ impl AppState {
                 .as_ref()
                 .map(|p| p.display().to_string()),
             macro_recording: self.macro_recording,
+            mesh_cache_stats: MeshCacheStats {
+                hits,
+                misses,
+                cached_entries,
+                kernel_backend: self.kernel.backend_name(),
+            },
         }
     }
 }
@@ -174,6 +210,36 @@ fn handle_connection(
 
     if method == "OPTIONS" {
         write_response(&mut stream, "204 No Content", "text/plain", b"")?;
+        return Ok(());
+    }
+
+    let path_only = path.split('?').next().unwrap_or(&path);
+    if method == "GET" && path_only == "/api/mesh-binary" {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let guard = state.lock().map_err(|_| "state lock poisoned".to_owned())?;
+            let packet = build_scene_mesh_packet(
+                guard.bus.visible_document(),
+                &guard.kernel,
+                &guard.tess_cache,
+                DEFAULT_MESH_DEFLECTION_MM,
+            )
+            .map_err(|e| e.to_string())?;
+            packet.encode_binary().map_err(|e| e.to_string())
+        })();
+        match result {
+            Ok(bytes) => {
+                write_response(&mut stream, "200 OK", "application/octet-stream", &bytes)?;
+            }
+            Err(msg) => {
+                let json = err_json(&msg);
+                write_response(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "application/json",
+                    json.as_bytes(),
+                )?;
+            }
+        }
         return Ok(());
     }
 
@@ -578,8 +644,140 @@ fn route_request(
                 "state": guard.snapshot(),
             }))
         }
+        ("POST", "/api/pick3d") => {
+            let req: Pick3dReq = match serde_json::from_slice(body) {
+                Ok(v) => v,
+                Err(e) => return ("400 Bad Request", err_json(&e.to_string())),
+            };
+            let Ok(guard) = state.lock() else {
+                return ("500 Internal Server Error", err_json("state lock poisoned"));
+            };
+            let packet = match build_scene_mesh_packet(
+                guard.bus.visible_document(),
+                &guard.kernel,
+                &guard.tess_cache,
+                DEFAULT_MESH_DEFLECTION_MM,
+            ) {
+                Ok(p) => p,
+                Err(e) => return ("422 Unprocessable Entity", err_json(&e.to_string())),
+            };
+            let bvh = MeshBvh::build(&packet);
+            let hit = bvh.pick_ray(req.origin, req.direction);
+            serialize_ok(&serde_json::json!({ "hit": hit }))
+        }
+        ("POST", "/api/solver/check") => {
+            let req: SolverDemoReq = match serde_json::from_slice(body) {
+                Ok(v) => v,
+                Err(e) => return ("400 Bad Request", err_json(&e.to_string())),
+            };
+            match run_solver_demo(&req.mode) {
+                Ok(val) => serialize_ok(&val),
+                Err(e) => ("422 Unprocessable Entity", err_json(&e)),
+            }
+        }
         _ => ("404 Not Found", err_json("endpoint not found")),
     }
+}
+
+fn run_solver_demo(mode: &str) -> Result<serde_json::Value, String> {
+    let mut sys = SketchSystem2D::new();
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "under" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 12.0, 5.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 1,
+                a: 1,
+                b: 2,
+                length_mm: 20.0,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        "fully" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 82.0, 4.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(3, 85.0, 45.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(4, -3.0, 42.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 1, a: 1, b: 2 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 2,
+                a: 1,
+                b: 2,
+                length_mm: 100.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Vertical { id: 3, a: 2, b: 3 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 4,
+                a: 2,
+                b: 3,
+                length_mm: 50.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 5, a: 4, b: 3 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Vertical { id: 6, a: 1, b: 4 })
+                .map_err(|e| e.to_string())?;
+        }
+        "over" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 9.0, 1.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 1, a: 1, b: 2 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 2,
+                a: 1,
+                b: 2,
+                length_mm: 10.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 3,
+                a: 1,
+                b: 2,
+                length_mm: 10.0,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        "conflicting" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 15.0, 0.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 1, a: 1, b: 2 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 2,
+                a: 1,
+                b: 2,
+                length_mm: 10.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 3,
+                a: 1,
+                b: 2,
+                length_mm: 20.0,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        other => return Err(format!("unknown solver demo mode: {other}")),
+    }
+    let res = sys.solve().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "mode": mode,
+        "result": res,
+    }))
 }
 
 fn encode_base64(input: &[u8]) -> String {

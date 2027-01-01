@@ -56,7 +56,75 @@ export interface ColorRgba {
 export type LineType = 'continuous' | 'dashed' | 'dash_dot' | 'dotted' | 'center' | 'hidden';
 export type HatchPattern = 'diagonal' | 'cross' | 'horizontal' | 'vertical' | 'grid';
 export type LayoutMode = 'model' | 'paper';
-export type DockTab = 'objects' | 'layers' | 'blocks';
+export type DockTab = 'objects' | 'layers' | 'blocks' | 'features';
+
+export type PrimitiveSpec =
+  | { shape: 'box'; width_mm: number; depth_mm: number; height_mm: number }
+  | { shape: 'cylinder'; radius_mm: number; height_mm: number; segments?: number }
+  | { shape: 'sphere'; radius_mm: number; rings?: number; segments?: number }
+  | { shape: 'cone'; base_radius_mm: number; top_radius_mm?: number; height_mm: number; segments?: number };
+
+export interface TopoRef {
+  feature_id: string;
+  kind: 'vertex' | 'edge' | 'face' | 'solid';
+  role: string;
+  local_index: number;
+  signature_hash: number;
+}
+
+export type DagNodeKind =
+  | { node_type: 'parameter'; value_mm: number }
+  | { node_type: 'solid_primitive'; primitive: PrimitiveSpec; origin_mm: Point3; color: [number, number, number, number] }
+  | { node_type: 'reference_feature'; target: TopoRef };
+
+export interface FeatureNode {
+  id: string;
+  name: string;
+  kind: DagNodeKind;
+  depends_on: string[];
+  visible: boolean;
+  dirty: boolean;
+  eval_count: number;
+}
+
+export interface FeatureDag {
+  nodes: Record<string, FeatureNode>;
+  order: string[];
+  total_recomputes: number;
+}
+
+export interface MeshCacheStats {
+  hits: number;
+  misses: number;
+  cached_entries: number;
+  kernel_backend: string;
+}
+
+export interface PickHit {
+  triangle_index: number;
+  face_id: number;
+  distance_mm: number;
+  hit_point_rte: [number, number, number];
+}
+
+export type SolveStatus =
+  | { status: 'under_constrained'; dof: number }
+  | { status: 'fully_constrained' }
+  | { status: 'over_constrained'; redundant: number }
+  | { status: 'conflicting'; max_residual: number; conflicting_constraints: number[] };
+
+export interface SolverDemoResponse {
+  mode: string;
+  result: {
+    status: SolveStatus;
+    iterations: number;
+    max_residual: number;
+    equation_count: number;
+    variable_count: number;
+    rank: number;
+    dof: number;
+  };
+}
 
 export interface PaperLayout {
   scale_denom: number;
@@ -136,6 +204,7 @@ export interface DocumentModel {
   layers: Record<string, Layer>;
   entities: Record<string, Entity>;
   blocks?: Record<string, BlockDef>;
+  feature_dag?: FeatureDag;
 }
 
 export interface RenderSegment {
@@ -184,6 +253,7 @@ export interface ServerState {
   recent_commands: CommandLogItem[];
   current_file_path: string | null;
   macro_recording: boolean;
+  mesh_cache_stats?: MeshCacheStats;
 }
 
 export interface ThemeTokens {

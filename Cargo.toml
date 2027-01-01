@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/dc-math",
     "crates/dc-doc",
+    "crates/dc-solver",
+    "crates/dc-kernel-ffi",
     "crates/dc-cmd",
     "crates/dc-io",
     "crates/dc-render",
@@ -28,6 +30,8 @@ tempfile = "3.14"
 
 dc-math = { path = "crates/dc-math" }
 dc-doc = { path = "crates/dc-doc" }
+dc-solver = { path = "crates/dc-solver" }
+dc-kernel-ffi = { path = "crates/dc-kernel-ffi" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

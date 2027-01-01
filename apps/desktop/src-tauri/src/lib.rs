@@ -12,22 +12,38 @@ use dc_io::{
     export_dwg_via_bridge, export_dxf, export_pdf, export_svg, import_dwg_via_bridge, import_dxf,
     import_svg, load_dcore, probe_libredwg, save_dcore_atomic, DwgBridgeStatus, SecurityLimits,
 };
+use dc_kernel_ffi::{AnalyticalKernel, GeometryKernel, TessellationCache};
 use dc_math::Point2;
-use dc_render::{extract_scene, RenderScene, DEFAULT_CIRCLE_SEGMENTS};
+use dc_render::{
+    build_scene_mesh_packet, extract_scene, MeshBvh, PickHit, RenderScene, DEFAULT_CIRCLE_SEGMENTS,
+};
+use dc_solver::{Constraint2D, SketchSystem2D};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{DragDropEvent, Emitter, State, WindowEvent};
+
+const DEFAULT_MESH_DEFLECTION_MM: f64 = 0.2;
 
 pub struct CoreInner {
     pub bus: CommandBus,
     pub current_file_path: Option<PathBuf>,
     pub macro_recording: bool,
     pub startup_notice: Option<String>,
+    pub kernel: AnalyticalKernel,
+    pub tess_cache: TessellationCache,
 }
 
 pub struct CoreState {
     pub inner: Mutex<CoreInner>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MeshCacheStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub cached_entries: usize,
+    pub kernel_backend: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -52,6 +68,7 @@ pub struct TauriStateSnapshot {
     pub recent_commands: Vec<CommandLogItem>,
     pub current_file_path: Option<String>,
     pub macro_recording: bool,
+    pub mesh_cache_stats: MeshCacheStats,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,6 +133,7 @@ fn build_snapshot(inner: &CoreInner) -> TauriStateSnapshot {
         .paper_size
         .oriented_mm(doc.metadata.paper_orientation);
     let render_scene = extract_scene(&doc, DEFAULT_CIRCLE_SEGMENTS);
+    let (hits, misses, cached_entries) = inner.tess_cache.stats();
     let recent_commands = inner
         .bus
         .committed_log()
@@ -146,6 +164,12 @@ fn build_snapshot(inner: &CoreInner) -> TauriStateSnapshot {
             .as_ref()
             .map(|p| p.display().to_string()),
         macro_recording: inner.macro_recording,
+        mesh_cache_stats: MeshCacheStats {
+            hits,
+            misses,
+            cached_entries,
+            kernel_backend: inner.kernel.backend_name(),
+        },
     }
 }
 
@@ -479,6 +503,155 @@ fn take_startup_notice(state: State<'_, CoreState>) -> Result<Option<String>, St
     Ok(guard.startup_notice.take())
 }
 
+#[derive(Debug, Serialize)]
+pub struct Pick3dResponse {
+    pub hit: Option<PickHit>,
+}
+
+/// Zero-JSON raw binary IPC (`tauri::ipc::Response`) streaming `DRFM` mesh bytes
+/// directly to the WebGL2 renderer without JSON or base64 serialization.
+#[tauri::command]
+fn get_scene_mesh_binary(state: State<'_, CoreState>) -> Result<tauri::ipc::Response, String> {
+    let guard = state
+        .inner
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let packet = build_scene_mesh_packet(
+        guard.bus.visible_document(),
+        &guard.kernel,
+        &guard.tess_cache,
+        DEFAULT_MESH_DEFLECTION_MM,
+    )
+    .map_err(|e| e.to_string())?;
+    let bytes = packet.encode_binary().map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn pick_3d_ray(
+    origin: [f64; 3],
+    direction: [f64; 3],
+    state: State<'_, CoreState>,
+) -> Result<Pick3dResponse, String> {
+    let guard = state
+        .inner
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let packet = build_scene_mesh_packet(
+        guard.bus.visible_document(),
+        &guard.kernel,
+        &guard.tess_cache,
+        DEFAULT_MESH_DEFLECTION_MM,
+    )
+    .map_err(|e| e.to_string())?;
+    let bvh = MeshBvh::build(&packet);
+    Ok(Pick3dResponse {
+        hit: bvh.pick_ray(origin, direction),
+    })
+}
+
+#[tauri::command]
+fn solve_sketch_demo(mode: String) -> Result<serde_json::Value, String> {
+    let mut sys = SketchSystem2D::new();
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "under" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 12.0, 5.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 1,
+                a: 1,
+                b: 2,
+                length_mm: 20.0,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        "fully" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 82.0, 4.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(3, 85.0, 45.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(4, -3.0, 42.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 1, a: 1, b: 2 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 2,
+                a: 1,
+                b: 2,
+                length_mm: 100.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Vertical { id: 3, a: 2, b: 3 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 4,
+                a: 2,
+                b: 3,
+                length_mm: 50.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 5, a: 4, b: 3 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Vertical { id: 6, a: 1, b: 4 })
+                .map_err(|e| e.to_string())?;
+        }
+        "over" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 9.0, 1.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 1, a: 1, b: 2 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 2,
+                a: 1,
+                b: 2,
+                length_mm: 10.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 3,
+                a: 1,
+                b: 2,
+                length_mm: 10.0,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        "conflicting" => {
+            sys.add_point(1, 0.0, 0.0, true)
+                .map_err(|e| e.to_string())?;
+            sys.add_point(2, 15.0, 0.0, false)
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Horizontal { id: 1, a: 1, b: 2 })
+                .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 2,
+                a: 1,
+                b: 2,
+                length_mm: 10.0,
+            })
+            .map_err(|e| e.to_string())?;
+            sys.add_constraint(Constraint2D::Distance {
+                id: 3,
+                a: 1,
+                b: 2,
+                length_mm: 20.0,
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        other => return Err(format!("unknown solver demo mode: {other}")),
+    }
+    let res = sys.solve().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "mode": mode,
+        "result": res,
+    }))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut inner = CoreInner {
@@ -486,6 +659,8 @@ pub fn run() {
         current_file_path: None,
         macro_recording: false,
         startup_notice: None,
+        kernel: AnalyticalKernel::new(),
+        tess_cache: TessellationCache::new(),
     };
     load_initial_cli_arg(&mut inner);
     let core_state = CoreState {
@@ -519,6 +694,9 @@ pub fn run() {
             export_file,
             import_file,
             take_startup_notice,
+            get_scene_mesh_binary,
+            pick_3d_ray,
+            solve_sketch_demo,
         ])
         .run(tauri::generate_context!())
     {

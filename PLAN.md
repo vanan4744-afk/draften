@@ -522,6 +522,28 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
   - `cargo test --workspace --all-targets`: **35 passed, 0 failed** (termasuk `no_hardcoded_paths`).
   - `npm --prefix apps/desktop run build`: lolos (`704 ms`, JS `138.57 kB`, CSS `16.28 kB`).
   - Playwright E2E ketat **tanpa `window.__TAURI__`** (hanya `window.__TAURI_INTERNALS__` + `transformCallback`): **`V022_STRICT_TAURI_INTERNALS_E2E_PASSED`** — `plugin:dialog|save` ×4, `plugin:dialog|open` ×4, `plugin:event|listen` (`draften://file-dropped` → `load_drf` & `import_file`), `take_startup_notice`, **0 kebocoran fetch `/api/*`**.
+  - Draft Release `v0.2.2` (`53137159840`, CI `53137159569` `success`) telah **diverifikasi langsung di Windows nyata oleh pengguna** (dialog native, drag-and-drop, dan startup CLI terkonfirmasi).
 
-
-
+### Tahap 3A (Fondasi 3D, Solver `f64`, DAG + `TopoRef`, Jalur Biner `DRFM` & WebGL2/`wgpu`) — 2027-01-01
+- **Keputusan arsitektur & cakupan selesai:**
+  1. **`FEATURE_MATRIX.md`:** menambahkan kolom **`Target Rilis`** (`62 V1.0` vs `74 V2.0+` = `136/136` baris utuh tanpa penghapusan).
+  2. **`crates/dc-solver` (clean-room `f64`, 0 GPL/AGPL):** damped Levenberg–Marquardt dengan toleransi terpusat `SKETCH_SOLVER_TOL`, membedakan eksplisit 4 status: `UnderConstrained`, `FullyConstrained`, `OverConstrained`, dan **`Conflicting`** (residual akhir > `SKETCH_SOLVER_TOL`, teruji kasus konflik 10 mm vs 20 mm pada segmen sama).
+  3. **Document DAG & Persistent Naming (`dc-doc` + `dc-cmd`):** `TopoRef` (FNV-1a 64-bit) + `HistoryMapping` (`Modified`/`Generated`/`Deleted`), `FeatureDag` (Kahn's `topo_order`, tolak siklus, evaluasi ulang inkremental), perintah `AddSolidPrimitive`, `UpdateSolidPrimitive`, `DeleteFeature`, `SetParameter` lewat `CommandBus::execute` lengkap Undo/Redo.
+  4. **Kernel 3D terisolasi (`crates/dc-kernel-ffi` + `native/occt-bridge/`):** trait `GeometryKernel`, backend default pure-Rust `AnalyticalKernel` (2-manifold `V - E + F = 2`, `TessellationCache` per hash bentuk), stub dinamis C++20 `occt-bridge` (LGPL-2.1, wajib `try/catch (...)` di seluruh batas `extern "C"`, `BRepCheck_Analyzer`, hook `BRepTools_History`).
+  5. **Jalur Render 3D Biner *Zero-JSON* (`dc-render`, `dc-server`, `src-tauri`, `webgl3d.ts`):** format biner little-endian **`DRFM`** (`48`-byte header + `f32` RTE + normal + RGBA8 + `face_ids` + indeks segitiga/tepi) dikirim sebagai raw bytes via **`tauri::ipc::Response`** (Tauri v2) & `application/octet-stream` (`/api/mesh-binary`), dirender **WebGL2 3D** nyata (depth test, key+hemisphere+specular shading, sharp edge overlay, orbit/zoom/pan, fallback Canvas 2D hanya bila WebGL2 gagal), **BVH AABB** Möller–Trumbore ray-pick (`/api/pick3d`, `pick_3d_ray`), serta pipeline **`dc-render/src/gpu_3d.rs` (`wgpu` `Depth32Float`)** compile-verified di balik `--features native-wgpu`.
+  6. **UI `Model 3D` & Dock `Fitur` (DAG):** tombol `Balok`, `Silinder`, `Bola`, `Kerucut`, `Mode 2D/3D`, panel `Solver Sketsa` (`Under`/`Fully`/`Over`/`Konflik`), tab dock ke-4 `Fitur` (recompute counter, cache hit/miss, `ev:N`, tombol `+10 mm`, hapus, kartu status solver). `Beranda` tetap bersih tanpa horizontal overflow (`1280/1280`).
+- **0 dependensi eksternal baru** (seluruh crate baru murni internal workspace).
+- **Bukti uji:**
+  - `rustfmt --edition 2021 --check apps/desktop/src-tauri/src/lib.rs` & `cargo fmt --all -- --check`: lolos.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **0 error, 0 warning**.
+  - `cargo test --workspace --all-targets`: **48 passed, 0 failed** (seluruh regresi lama + `5` `dc-solver` + `6` `golden_geometry.rs` + `2` `dc-render` `DRFM`/`BVH`).
+  - `cargo check -p dc-render --features native-wgpu`: **lolos** (`3,02 s`).
+  - `cmake` build `native/occt-bridge` (`libdraften_occt_bridge.so`, C++20 `-Wall -Wextra -Wpedantic`): **lolos, 0 warning** (mode stub karena OCCT belum terpasang).
+  - `npm --prefix apps/desktop run build`: **lolos** (`901 ms`, JS `163,67 kB`, CSS `18,13 kB`).
+  - Playwright E2E WebGL2 (`SwiftShader`): `WebGL2 3D · 1228 tri · 40768 B`, `Fitur4 -> Fitur3 -> Fitur4` (Undo/Redo), `Recompute DAG: 5 | Cache 53/62 -> 6 | Cache 57/66`, `BVH Hit · Face #486067692 · 185.5 mm (tri 1139)`, `Solver Sketsa: KONFLIK (err=5.00 mm) | eq=3 · var=2 · rank=2 · dof=0`, **12× `200 application/octet-stream`**, **0 console/page error**, `1280/1280`.
+  - Screenshot nyata: `stage3a_light_3d_shaded.png`, `stage3a_light_3d_orbited.png`, `stage3a_solver_conflicting.png`, `stage3a_dark_3d_shaded.png`.
+- **Batasan jujur tersisa:**
+  - Library **Open CASCADE (OCCT)** belum terpasang di VM Linux lokal sehingga `native/occt-bridge` diverifikasi dalam mode stub; `F-201` tetap `sebagian`.
+  - `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux sehingga biner desktop `src-tauri` Tahap 3A belum di-compile lokal (perintah IPC `get_scene_mesh_binary` siap diverifikasi di GitHub Actions).
+  - Uji fisik di Windows/macOS/Android untuk Tahap 3A belum dijalankan.
+  - **Berhenti menunggu persetujuan eksplisit pengguna sebelum masuk Tahap 3B.**

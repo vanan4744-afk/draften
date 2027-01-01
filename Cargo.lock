@@ -278,6 +278,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dc-kernel-ffi"
+version = "0.2.2"
+dependencies = [
+ "dc-doc",
+ "dc-math",
+ "serde",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "dc-math"
 version = "0.2.2"
 dependencies = [
@@ -290,6 +300,7 @@ name = "dc-render"
 version = "0.2.2"
 dependencies = [
  "dc-doc",
+ "dc-kernel-ffi",
  "dc-math",
  "serde",
  "wgpu",
@@ -302,10 +313,21 @@ dependencies = [
  "dc-cmd",
  "dc-doc",
  "dc-io",
+ "dc-kernel-ffi",
  "dc-math",
  "dc-render",
+ "dc-solver",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dc-solver"
+version = "0.2.2"
+dependencies = [
+ "dc-math",
+ "serde",
+ "thiserror 2.0.27",
 ]
 
 [[package]]

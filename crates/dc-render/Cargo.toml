@@ -12,6 +12,7 @@ native-wgpu = ["dep:wgpu"]
 [dependencies]
 dc-math.workspace = true
 dc-doc.workspace = true
+dc-kernel-ffi.workspace = true
 serde.workspace = true
 wgpu = { version = "24", optional = true }
 

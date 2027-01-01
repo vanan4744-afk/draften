@@ -10,8 +10,9 @@ use crate::modify::{
     compute_trim_line, ModifyError,
 };
 use dc_doc::{
-    BlockDef, BlockId, DocError, Document, Entity, EntityId, EntityKind, Layer, LayerId,
-    LayoutMode, PaperLayout, PaperOrientation, PaperSize, ProjectionAngle,
+    BlockDef, BlockId, DagError, DagNodeKind, DocError, Document, Entity, EntityId, EntityKind,
+    FeatureNode, FeatureNodeId, Layer, LayerId, LayoutMode, PaperLayout, PaperOrientation,
+    PaperSize, ProjectionAngle,
 };
 use dc_math::{DisplayUnit, FloatingOrigin};
 use thiserror::Error;
@@ -22,6 +23,8 @@ pub enum CommandError {
     Document(#[from] DocError),
     #[error("geometry error: {0}")]
     Geometry(#[from] dc_doc::GeometryError),
+    #[error("DAG error: {0}")]
+    Dag(#[from] DagError),
     #[error("modify error: {0}")]
     Modify(#[from] ModifyError),
     #[error("a preview transaction is already active")]
@@ -55,6 +58,8 @@ enum InverseAction {
     RestoreActiveLayer(LayerId),
     RemoveBlock(BlockId),
     RestoreBlock(BlockDef),
+    RemoveFeature(FeatureNodeId),
+    RestoreFeature(FeatureNode),
     RestoreLayoutMode(LayoutMode),
     RestorePaperLayout(PaperLayout),
     RestoreDisplayUnit(DisplayUnit),
@@ -745,6 +750,66 @@ fn apply_payload(
             doc.touch();
             InverseAction::RestoreOrigin(prev)
         }
+        CommandPayload::AddSolidPrimitive {
+            id,
+            name,
+            primitive,
+            origin_mm,
+            color,
+            depends_on,
+        } => {
+            doc.feature_dag.add_node(
+                *id,
+                name.clone(),
+                DagNodeKind::SolidPrimitive {
+                    primitive: primitive.clone(),
+                    origin_mm: *origin_mm,
+                    color: *color,
+                },
+                depends_on.clone(),
+            )?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RemoveFeature(*id)
+        }
+        CommandPayload::UpdateSolidPrimitive {
+            id,
+            primitive,
+            origin_mm,
+        } => {
+            let prev = doc
+                .feature_dag
+                .nodes
+                .get(id)
+                .cloned()
+                .ok_or(DagError::UnknownNode(*id))?;
+            doc.feature_dag
+                .update_primitive(*id, primitive.clone(), *origin_mm)?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RestoreFeature(prev)
+        }
+        CommandPayload::DeleteFeature { id } => {
+            let prev = doc
+                .feature_dag
+                .remove_node(*id)
+                .ok_or(DagError::UnknownNode(*id))?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RestoreFeature(prev)
+        }
+        CommandPayload::SetParameter { id, value_mm } => {
+            let prev = doc
+                .feature_dag
+                .nodes
+                .get(id)
+                .cloned()
+                .ok_or(DagError::UnknownNode(*id))?;
+            doc.feature_dag.set_parameter(*id, *value_mm)?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RestoreFeature(prev)
+        }
     };
 
     Ok((
@@ -789,6 +854,19 @@ fn apply_inverse(doc: &mut Document, inverse: &InverseAction) -> Result<(), Comm
         }
         InverseAction::RestoreBlock(block) => {
             doc.blocks.insert(block.id, block.clone());
+            doc.touch();
+        }
+        InverseAction::RemoveFeature(id) => {
+            let _ = doc.feature_dag.remove_node(*id);
+            doc.touch();
+        }
+        InverseAction::RestoreFeature(node) => {
+            doc.feature_dag.nodes.insert(node.id, node.clone());
+            if !doc.feature_dag.order.contains(&node.id) {
+                doc.feature_dag.order.push(node.id);
+            }
+            doc.feature_dag.mark_dirty_with_dependents(node.id);
+            let _ = doc.feature_dag.recompute_dirty()?;
             doc.touch();
         }
         InverseAction::RestoreLayoutMode(mode) => {

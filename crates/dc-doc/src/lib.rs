@@ -1,11 +1,14 @@
 //! Draften document model crate.
 
 pub mod block;
+pub mod dag;
 pub mod document;
 pub mod drafting;
 pub mod entity;
+pub mod topo_ref;
 
 pub use block::{transform_block_child, BlockDef, BlockId};
+pub use dag::{DagError, DagNodeKind, FeatureDag, FeatureNode, FeatureNodeId, PrimitiveSpec};
 pub use document::{
     DocError, Document, DocumentMetadata, CURRENT_SCHEMA_VERSION, MIN_READER_VERSION,
 };
@@ -13,6 +16,10 @@ pub use drafting::{LayoutMode, PaperLayout, PaperOrientation, PaperSize, Project
 pub use entity::{
     ColorRgba, Entity, EntityId, EntityKind, GeometryError, HatchPattern, Layer, LayerId, LineType,
     RationaleNote,
+};
+pub use topo_ref::{
+    compute_topo_signature, HistoryEntry, HistoryMapping, HistoryTransition, TopoKind, TopoRef,
+    TopoRole,
 };
 
 #[cfg(test)]

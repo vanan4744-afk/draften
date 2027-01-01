@@ -1,0 +1,14 @@
+[package]
+name = "dc-solver"
+description = "Clean-room f64 2D geometric and dimensional sketch constraint solver for Draften"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dc-math.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

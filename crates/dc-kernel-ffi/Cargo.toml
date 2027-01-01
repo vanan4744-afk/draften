@@ -1,0 +1,24 @@
+[package]
+name = "dc-kernel-ffi"
+description = "Isolated 3D GeometryKernel trait, default pure-Rust AnalyticalKernel, tessellation cache, and optional dynamic OCCT FFI bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+occt = []
+
+[dependencies]
+dc-math.workspace = true
+dc-doc.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

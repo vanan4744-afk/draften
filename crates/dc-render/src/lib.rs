@@ -3,9 +3,18 @@
 //!
 //! No raw world-to-`f32` casts occur anywhere in this crate.
 
+pub mod bvh;
+pub mod gpu_3d;
 pub mod gpu_surface;
+pub mod mesh_packet;
 
+pub use bvh::{Aabb, MeshBvh, PickHit};
+pub use gpu_3d::{GpuCameraUniform, GpuMeshVertex, MESH_SHADER_WGSL};
 pub use gpu_surface::{build_line_vertices, GpuAdapterSummary, GpuLineVertex, LINE_SHADER_WGSL};
+pub use mesh_packet::{
+    build_scene_mesh_packet, BinaryMeshPacket, MeshPacketError, MESH_PACKET_HEADER_BYTES,
+    MESH_PACKET_MAGIC, MESH_PACKET_VERSION,
+};
 
 use dc_doc::{
     transform_block_child, ColorRgba, Document, EntityId, EntityKind, HatchPattern, LineType,

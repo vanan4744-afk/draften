@@ -17,9 +17,12 @@ import type {
   LineType,
   Locale,
   PaperSize,
+  PickHit,
+  PrimitiveSpec,
   ProjectionAngle,
   RibbonTabId,
   ServerState,
+  SolverDemoResponse,
   ThemeName,
   ThemeTokens,
   ToolId,
@@ -28,6 +31,7 @@ import type {
 } from './types';
 import { formatMm } from './types';
 import { DraftingViewport } from './viewport';
+import { Viewport3D } from './webgl3d';
 
 interface ShortcutsConfig {
   line: string;
@@ -51,6 +55,11 @@ const STORAGE_LOCALE_KEY = 'draften.locale.v1';
 class DraftenApp {
   private readonly root: HTMLElement;
   private viewport: DraftingViewport | null = null;
+  private viewport3d: Viewport3D | null = null;
+  private viewportMode: '2d' | '3d' = '2d';
+  private lastSolverDemo: SolverDemoResponse | null = null;
+  private lastPickHit: PickHit | null = null;
+  private lastPickMessage = '';
   private state: ServerState | null = null;
   private online = false;
 
@@ -181,6 +190,10 @@ class DraftenApp {
     this.online = true;
     this.syncViewportFromState(next);
     this.refreshDynamicUi();
+    const hasSolids = Object.keys(next.document.feature_dag?.nodes ?? {}).length > 0;
+    if (hasSolids || this.viewportMode === '3d') {
+      void this.syncMesh3dBinary();
+    }
   }
 
   private buildShell(): void {
@@ -192,6 +205,13 @@ class DraftenApp {
           <aside class="side-dock" id="dock-left" aria-label="Outline"></aside>
           <section class="viewport-frame" id="viewport-frame">
             <canvas class="viewport-canvas" id="cad-canvas" aria-label="Drafting viewport"></canvas>
+            <canvas class="viewport-canvas" id="cad-canvas-3d" aria-label="3D Shaded viewport" hidden></canvas>
+            <div class="vp-mode-hud" id="vp-mode-hud">
+              <button type="button" class="vp-mode-chip active" data-vpmode="2d">2D</button>
+              <button type="button" class="vp-mode-chip" data-vpmode="3d">3D</button>
+              <span class="vp-backend-badge" id="vp-backend-badge">Canvas 2D</span>
+            </div>
+            <div class="vp-pick-toast" id="vp-pick-toast" hidden></div>
             <div class="preview-banner" id="preview-banner" hidden></div>
             <div class="empty-hint" id="empty-hint" hidden></div>
           </section>
@@ -266,6 +286,29 @@ class DraftenApp {
       });
     }
 
+    const canvas3d = this.root.querySelector<HTMLCanvasElement>('#cad-canvas-3d');
+    if (canvas3d) {
+      this.viewport3d = new Viewport3D(canvas3d, this.themeTokens);
+      this.bindViewport3dEvents(canvas3d);
+      const frame = this.root.querySelector<HTMLElement>('#viewport-frame');
+      if (frame) {
+        const ro = new ResizeObserver(() => {
+          if (this.viewportMode === '3d') {
+            const rect = frame.getBoundingClientRect();
+            this.viewport3d?.resize(rect.width, rect.height);
+          }
+        });
+        ro.observe(frame);
+      }
+    }
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-vpmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = btn.dataset.vpmode === '3d' ? '3d' : '2d';
+        void this.setViewportMode(m);
+      });
+    });
+
     this.root.querySelector('#cmd-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const input = this.root.querySelector<HTMLInputElement>('#cmd-input');
@@ -296,6 +339,7 @@ class DraftenApp {
       document.documentElement.dataset.icons = 'color';
       applyThemeToDocument(this.themeName, this.themeTokens);
       this.viewport?.setTheme(this.themeTokens);
+        this.viewport3d?.setTheme(this.themeTokens);
       this.renderSettingsBody();
       this.refreshRibbon();
     });
@@ -785,24 +829,6 @@ class DraftenApp {
       </div>
     `;
 
-    const futurePanel = `
-      <div class="ribbon-panel">
-        <div class="panel-tools">
-          <button class="tool-btn" disabled title="${t.futureTooltip}" type="button">
-            ${renderIcon('extrude', 'mono')}
-            <span>${t.tools.extrude}</span>
-            <span class="future-tag">${t.futureBadge}</span>
-          </button>
-          <button class="tool-btn" disabled title="${t.futureTooltip}" type="button">
-            ${renderIcon('sketch3d', 'mono')}
-            <span>${t.tools.sketch3d}</span>
-            <span class="future-tag">${t.futureBadge}</span>
-          </button>
-        </div>
-        <div class="panel-label">${t.panels.future3d}</div>
-      </div>
-    `;
-
     switch (tab) {
       case 'home':
         return createPanel + modifyPanel + precisionPanelCompact + viewPanel + previewPanel;
@@ -810,8 +836,60 @@ class DraftenApp {
         return fullDrawPanel + precisionPanel;
       case 'edit':
         return fullModifyPanel;
-      case 'model':
-        return futurePanel + viewPanel;
+      case 'model': {
+        const isId = this.locale === 'id';
+        const solidsPanel = `
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn" data-act="solid-box" type="button">
+                ${renderIcon('extrude', 'create')}
+                <span>${isId ? 'Balok' : 'Box'}</span>
+              </button>
+              <button class="tool-btn" data-act="solid-cylinder" type="button">
+                ${renderIcon('circle', 'create')}
+                <span>${isId ? 'Silinder' : 'Cylinder'}</span>
+              </button>
+              <button class="tool-btn" data-act="solid-sphere" type="button">
+                ${renderIcon('ellipse', 'mono')}
+                <span>${isId ? 'Bola' : 'Sphere'}</span>
+              </button>
+              <button class="tool-btn" data-act="solid-cone" type="button">
+                ${renderIcon('polygon', 'mono')}
+                <span>${isId ? 'Kerucut' : 'Cone'}</span>
+              </button>
+              <button class="tool-btn ${this.viewportMode === '3d' ? 'active' : ''}" data-act="toggle-vp-3d" type="button">
+                ${renderIcon('iso', 'precision')}
+                <span>${this.viewportMode === '3d' ? (isId ? 'Mode 2D' : '2D Mode') : (isId ? 'Mode 3D' : '3D Mode')}</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Primitif Solid 3D (DRFM)' : '3D Solid Primitives (DRFM)'}</div>
+          </div>
+        `;
+        const solverPanel = `
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn" data-act="solver-under" type="button">
+                ${renderIcon('line', 'mono')}
+                <span>Under</span>
+              </button>
+              <button class="tool-btn" data-act="solver-fully" type="button">
+                ${renderIcon('ortho', 'create')}
+                <span>Fully</span>
+              </button>
+              <button class="tool-btn" data-act="solver-over" type="button">
+                ${renderIcon('dimLinear', 'annotate')}
+                <span>Over</span>
+              </button>
+              <button class="tool-btn" data-act="solver-conflicting" type="button">
+                ${renderIcon('delete', 'danger')}
+                <span>${isId ? 'Konflik' : 'Conflict'}</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Solver Sketsa (f64)' : 'Sketch Solver (f64)'}</div>
+          </div>
+        `;
+        return solidsPanel + solverPanel + viewPanel;
+      }
       case 'annotate': {
         const isId = this.locale === 'id';
         const mode = this.state?.document.metadata.layout_mode ?? 'model';
@@ -990,6 +1068,33 @@ class DraftenApp {
           case 'scale-5':
             void this.setPaperScale(Number(act.replace('scale-', '')));
             break;
+          case 'solid-box':
+            void this.addSolid('Box');
+            break;
+          case 'solid-cylinder':
+            void this.addSolid('Cylinder');
+            break;
+          case 'solid-sphere':
+            void this.addSolid('Sphere');
+            break;
+          case 'solid-cone':
+            void this.addSolid('Cone');
+            break;
+          case 'toggle-vp-3d':
+            void this.setViewportMode(this.viewportMode === '3d' ? '2d' : '3d');
+            break;
+          case 'solver-under':
+            void this.runSolverCheck('under');
+            break;
+          case 'solver-fully':
+            void this.runSolverCheck('fully');
+            break;
+          case 'solver-over':
+            void this.runSolverCheck('over');
+            break;
+          case 'solver-conflicting':
+            void this.runSolverCheck('conflicting');
+            break;
           case 'undo':
             void this.doUndo();
             break;
@@ -1152,11 +1257,14 @@ class DraftenApp {
       }
     };
 
+    const dag = this.state?.document.feature_dag;
+    const dagNodes = Object.values(dag?.nodes ?? {});
     const tabsHtml = `
       <div class="dock-tabs" role="tablist">
-        <button type="button" class="dock-tab ${this.dockTab === 'objects' ? 'active' : ''}" data-dtab="objects">${isId ? 'Objek' : 'Objects'} (${entities.length})</button>
-        <button type="button" class="dock-tab ${this.dockTab === 'layers' ? 'active' : ''}" data-dtab="layers">Layer (${layers.length})</button>
-        <button type="button" class="dock-tab ${this.dockTab === 'blocks' ? 'active' : ''}" data-dtab="blocks">${isId ? 'Blok' : 'Blocks'} (${blocks.length})</button>
+        <button type="button" class="dock-tab ${this.dockTab === 'objects' ? 'active' : ''}" data-dtab="objects">${isId ? 'Objek' : 'Obj'}<span class="tab-cnt">${entities.length}</span></button>
+        <button type="button" class="dock-tab ${this.dockTab === 'layers' ? 'active' : ''}" data-dtab="layers">Layer<span class="tab-cnt">${layers.length}</span></button>
+        <button type="button" class="dock-tab ${this.dockTab === 'blocks' ? 'active' : ''}" data-dtab="blocks">${isId ? 'Blok' : 'Blk'}<span class="tab-cnt">${blocks.length}</span></button>
+        <button type="button" class="dock-tab ${this.dockTab === 'features' ? 'active' : ''}" data-dtab="features">${isId ? 'Fitur' : 'DAG'}<span class="tab-cnt">${dagNodes.length}</span></button>
       </div>
     `;
 
@@ -1239,7 +1347,7 @@ class DraftenApp {
           <button type="submit" class="mini-primary-btn">+ ${isId ? 'Tambah Layer' : 'Add Layer'}</button>
         </form>
       `;
-    } else {
+    } else if (this.dockTab === 'blocks') {
       bodyHtml = `
         ${
           blocks.length === 0
@@ -1270,6 +1378,76 @@ class DraftenApp {
           <input type="text" id="new-block-name" placeholder="${isId ? 'Nama blok (mis. BautM8)' : 'Block name (e.g. BoltM8)'}" required />
           <button type="submit" class="mini-primary-btn">${isId ? '+ Simpan Jadi Blok' : '+ Save as Block'}</button>
         </form>
+      `;
+    } else if (this.dockTab === 'features') {
+      const cache = this.state?.mesh_cache_stats;
+      const solver = this.lastSolverDemo;
+      const solverCard = solver
+        ? (() => {
+            const st = solver.result.status;
+            let cls = '';
+            let label = '';
+            if (st.status === 'fully_constrained') {
+              cls = 'fully';
+              label = isId ? 'FULLY CONSTRAINED' : 'FULLY CONSTRAINED';
+            } else if (st.status === 'conflicting') {
+              cls = 'conflicting';
+              label = `${isId ? 'KONFLIK' : 'CONFLICTING'} (err=${st.max_residual.toFixed(2)} mm)`;
+            } else if (st.status === 'over_constrained') {
+              label = `OVER CONSTRAINED (+${st.redundant})`;
+            } else {
+              label = `UNDER CONSTRAINED (DOF=${st.dof})`;
+            }
+            return `
+              <div class="solver-status-card ${cls}">
+                <strong>${isId ? 'Solver Sketsa' : 'Sketch Solver'}: ${this.esc(label)}</strong><br/>
+                <span style="color:var(--dc-text-muted)">eq=${solver.result.equation_count} · var=${solver.result.variable_count} · rank=${solver.result.rank} · dof=${solver.result.dof}</span>
+              </div>
+            `;
+          })()
+        : '';
+
+      bodyHtml = `
+        <div class="dag-stat-bar">
+          <span>${isId ? 'Recompute DAG' : 'DAG Recomputes'}: <strong>${dag?.total_recomputes ?? 0}</strong></span>
+          <span>${cache ? `Cache ${cache.hits}/${cache.hits + cache.misses}` : ''}</span>
+        </div>
+        ${solverCard}
+        ${
+          dagNodes.length === 0
+            ? `<p style="margin:6px 0 0;font-size:11px;color:var(--dc-text-muted)">${
+                isId
+                  ? 'Belum ada fitur solid 3D. Tambahkan Balok/Silinder/Bola/Kerucut dari tab Model 3D.'
+                  : 'No 3D features yet. Add Box/Cylinder/Sphere/Cone from the Model 3D tab.'
+              }</p>`
+            : dagNodes
+                .map((node) => {
+                  let desc: string = node.kind.node_type;
+                  if (node.kind.node_type === 'solid_primitive') {
+                    const p = node.kind.primitive;
+                    if (p.shape === 'box') desc = `Box ${p.width_mm}×${p.depth_mm}×${p.height_mm} mm`;
+                    else if (p.shape === 'cylinder') desc = `Cyl R${p.radius_mm} H${p.height_mm} mm`;
+                    else if (p.shape === 'sphere') desc = `Sphere R${p.radius_mm} mm`;
+                    else desc = `Cone R${p.base_radius_mm}/${p.top_radius_mm ?? 0} H${p.height_mm}`;
+                  }
+                  return `
+                    <div class="layer-card">
+                      <div class="layer-top">
+                        <span class="layer-name-btn" style="cursor:default">${this.esc(node.name)}</span>
+                        <span class="dag-badge ${node.dirty ? 'dirty' : 'clean'}">${node.dirty ? 'dirty' : `ev:${node.eval_count}`}</span>
+                        <button type="button" class="icon-mini-btn" data-fdel="${node.id}" title="${t.tools.delete}">${renderIcon('delete', 'danger', 12)}</button>
+                      </div>
+                      <div style="font-size:10px;color:var(--dc-text-muted)">${this.esc(desc)}</div>
+                      ${
+                        node.kind.node_type === 'solid_primitive'
+                          ? `<div class="mini-form-row"><button type="button" class="mini-secondary-btn" data-fbump="${node.id}" style="flex:1">${isId ? '+10 mm Tinggi/Radius' : '+10 mm Size'}</button></div>`
+                          : ''
+                      }
+                    </div>
+                  `;
+                })
+                .join('')
+        }
       `;
     }
 
@@ -1368,6 +1546,18 @@ class DraftenApp {
       e.preventDefault();
       const name = left.querySelector<HTMLInputElement>('#new-block-name')?.value.trim();
       if (name) void this.createBlockFromSelection(name);
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-fdel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.fdel;
+        if (id) void this.deleteFeature(id);
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-fbump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.fbump;
+        if (id) void this.bumpSolidDimension(id);
+      });
     });
 
     const meta = this.state?.document.metadata;
@@ -1710,6 +1900,7 @@ class DraftenApp {
           });
           applyThemeToDocument(this.themeName, this.themeTokens);
           this.viewport?.setTheme(this.themeTokens);
+        this.viewport3d?.setTheme(this.themeTokens);
           this.saveThemePreference();
           this.renderSettingsBody();
           this.logMessage(`Theme imported: ${file.name}`);
@@ -1842,6 +2033,7 @@ class DraftenApp {
 
   private setView(preset: ViewPreset): void {
     this.viewport?.setViewPreset(preset);
+    this.viewport3d?.setPreset(preset);
     this.refreshRibbon();
     this.refreshStatusBar();
   }
@@ -1851,7 +2043,220 @@ class DraftenApp {
     this.themeTokens = { ...(name === 'dark' ? DARK_THEME : LIGHT_THEME) };
     applyThemeToDocument(name, this.themeTokens);
     this.viewport?.setTheme(this.themeTokens);
+    this.viewport3d?.setTheme(this.themeTokens);
     this.saveThemePreference();
+  }
+
+  private bindViewport3dEvents(canvas: HTMLCanvasElement): void {
+    let dragging = false;
+    let moved = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      moved = false;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!dragging || !this.viewport3d) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.hypot(dx, dy) > 2) moved = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (e.shiftKey || e.buttons === 2) {
+        this.viewport3d.panScreen(dx, dy);
+      } else {
+        this.viewport3d.orbit(-dx * 0.0085, dy * 0.0075);
+      }
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      dragging = false;
+      if (!moved && this.viewport3d) {
+        const rect = canvas.getBoundingClientRect();
+        const ray = this.viewport3d.computePickRay(e.clientX - rect.left, e.clientY - rect.top);
+        void draftenApi
+          .pick3d(ray.origin, ray.direction)
+          .then((res) => {
+            this.lastPickHit = res.hit;
+            this.viewport3d?.setPickedFaceId(res.hit ? res.hit.face_id : null);
+            if (res.hit) {
+              this.lastPickMessage = `BVH Hit · Face #${res.hit.face_id} · ${res.hit.distance_mm.toFixed(1)} mm`;
+              this.logMessage(this.lastPickMessage);
+            } else {
+              this.lastPickMessage = '';
+            }
+            this.updateViewportHud();
+          })
+          .catch(() => {
+            /* ignore pick errors on empty scene */
+          });
+      }
+    });
+
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.viewport3d?.zoom(e.deltaY > 0 ? 1.12 : 0.89);
+      },
+      { passive: false },
+    );
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private async setViewportMode(mode: '2d' | '3d'): Promise<void> {
+    this.viewportMode = mode;
+    const c2d = this.root.querySelector<HTMLCanvasElement>('#cad-canvas');
+    const c3d = this.root.querySelector<HTMLCanvasElement>('#cad-canvas-3d');
+    if (c2d) c2d.hidden = mode !== '2d';
+    if (c3d) c3d.hidden = mode !== '3d';
+    if (mode === '3d') {
+      const frame = this.root.querySelector<HTMLElement>('#viewport-frame');
+      if (frame) {
+        const rect = frame.getBoundingClientRect();
+        this.viewport3d?.resize(rect.width, rect.height);
+      }
+      await this.syncMesh3dBinary();
+    }
+    this.updateViewportHud();
+    this.refreshRibbon();
+  }
+
+  private async syncMesh3dBinary(): Promise<void> {
+    if (!this.viewport3d) return;
+    try {
+      const buf = await draftenApi.getSceneMeshBinary();
+      this.viewport3d.updateBinaryMesh(buf);
+      this.updateViewportHud();
+    } catch (err) {
+      this.logMessage(`3D DRFM error: ${String(err)}`);
+    }
+  }
+
+  private updateViewportHud(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-vpmode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.vpmode === this.viewportMode);
+    });
+    const badge = this.root.querySelector<HTMLElement>('#vp-backend-badge');
+    if (badge) {
+      if (this.viewportMode === '3d' && this.viewport3d) {
+        const s = this.viewport3d.getMeshSummary();
+        badge.textContent = `${this.viewport3d.backendName} · ${s.triangles} tri · ${s.bytes} B`;
+      } else {
+        badge.textContent = 'Canvas 2D';
+      }
+    }
+    const toast = this.root.querySelector<HTMLElement>('#vp-pick-toast');
+    if (toast) {
+      if (this.viewportMode === '3d' && this.lastPickMessage && this.lastPickHit) {
+        toast.hidden = false;
+        toast.textContent = `${this.lastPickMessage} (tri ${this.lastPickHit.triangle_index})`;
+      } else if (this.viewportMode === '3d' && this.lastPickMessage) {
+        toast.hidden = false;
+        toast.textContent = this.lastPickMessage;
+      } else {
+        toast.hidden = true;
+      }
+    }
+  }
+
+  private async addSolid(shape: 'Box' | 'Cylinder' | 'Sphere' | 'Cone'): Promise<void> {
+    const existing = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+    const slots: Array<[number, number]> = [
+      [-26, -20],
+      [26, -20],
+      [-26, 22],
+      [26, 22],
+    ];
+    const [ox, oy] = slots[existing % slots.length];
+    const layerZ = Math.floor(existing / slots.length) * 32;
+    let primitive: PrimitiveSpec;
+    let color: [number, number, number, number];
+    if (shape === 'Box') {
+      primitive = { shape: 'box', width_mm: 28, depth_mm: 22, height_mm: 18 };
+      color = [88, 138, 206, 255];
+    } else if (shape === 'Cylinder') {
+      primitive = { shape: 'cylinder', radius_mm: 11, height_mm: 28, segments: 32 };
+      color = [66, 165, 138, 255];
+    } else if (shape === 'Sphere') {
+      primitive = { shape: 'sphere', radius_mm: 12, rings: 16, segments: 32 };
+      color = [212, 132, 82, 255];
+    } else {
+      primitive = { shape: 'cone', base_radius_mm: 13, top_radius_mm: 3, height_mm: 26, segments: 32 };
+      color = [148, 112, 198, 255];
+    }
+    try {
+      const next = await draftenApi.addSolidPrimitive(
+        `${shape} ${existing + 1}`,
+        primitive,
+        { x: ox, y: oy, z: layerZ + (shape === 'Sphere' ? 12 : 0) },
+        color,
+      );
+      this.dockTab = 'features';
+      this.applyServerState(next);
+      await this.setViewportMode('3d');
+      this.logMessage(`+ 3D ${shape} (${existing + 1}) via CommandBus (DRFM)`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async bumpSolidDimension(id: string): Promise<void> {
+    const node = this.state?.document.feature_dag?.nodes[id];
+    if (!node || node.kind.node_type !== 'solid_primitive') return;
+    const p = node.kind.primitive;
+    let updated: PrimitiveSpec;
+    if (p.shape === 'box') updated = { ...p, height_mm: p.height_mm + 10 };
+    else if (p.shape === 'cylinder') updated = { ...p, height_mm: p.height_mm + 10 };
+    else if (p.shape === 'sphere') updated = { ...p, radius_mm: p.radius_mm + 5 };
+    else updated = { ...p, height_mm: p.height_mm + 10 };
+    try {
+      const next = await draftenApi.updateSolidPrimitive(id, updated, node.kind.origin_mm);
+      this.applyServerState(next);
+      await this.syncMesh3dBinary();
+      this.logMessage(`DAG incremental update: ${node.name}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async deleteFeature(id: string): Promise<void> {
+    try {
+      const next = await draftenApi.deleteFeature(id);
+      this.applyServerState(next);
+      await this.syncMesh3dBinary();
+      this.logMessage('Deleted 3D feature (Undo ready)');
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
+  }
+
+  private async runSolverCheck(mode: 'under' | 'fully' | 'over' | 'conflicting'): Promise<void> {
+    try {
+      const res = await draftenApi.solveSketchDemo(mode);
+      this.lastSolverDemo = res;
+      this.dockTab = 'features';
+      this.refreshDocks();
+      const st = res.result.status;
+      const summary =
+        st.status === 'conflicting'
+          ? `Conflicting (residual=${st.max_residual.toFixed(3)} mm, ids=[${st.conflicting_constraints.join(',')}])`
+          : st.status === 'under_constrained'
+            ? `UnderConstrained (DOF=${st.dof})`
+            : st.status === 'over_constrained'
+              ? `OverConstrained (redundant=${st.redundant})`
+              : 'FullyConstrained';
+      this.logMessage(`dc-solver [${mode}]: ${summary}`);
+    } catch (err) {
+      this.logMessage(`Solver error: ${String(err)}`);
+    }
   }
 
   private toggleIconColors(): void {
