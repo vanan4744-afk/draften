@@ -1,6 +1,6 @@
 [package]
 name = "draften-desktop"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
 description = "Tauri v2 desktop & Android shell wrapping Draften's Rust CommandBus core"
 

@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (Tahap 3C-1 CI `53226193970` hijau 4/4 job & Tahap 3C-UX selesai di lokal, menunggu konfirmasi sebelum rilis `v0.3.0`): **24 / 136 fitur** berstatus `teruji`, **24 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`, `F-102`, `F-104`–`F-109`, `F-111`–`F-114`, `F-116`, `F-117`, `F-201`, `F-203`, `F-205`), **88 / 136** `belum`. Kolom `Target Rilis` memisahkan **62 `V1.0`** dan **74 `V2.0+`** tanpa menghapus satu pun baris.*
+*Ringkasan progres saat ini (Rilis `v0.3.0` — Tahap 3C-1 CI `53226193970` hijau 4/4 job & Tahap 3C-UX `2fa5d58` disetujui): **24 / 136 fitur** berstatus `teruji`, **24 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`, `F-102`, `F-104`–`F-109`, `F-111`–`F-114`, `F-116`, `F-117`, `F-201`, `F-203`, `F-205`), **88 / 136** `belum`. Kolom `Target Rilis` memisahkan **62 `V1.0`** dan **74 `V2.0+`** tanpa menghapus satu pun baris.*

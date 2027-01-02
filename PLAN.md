@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 3C-1 (CI `53226193970` hijau 4/4 job incl. `occt-bridge-check`) & Tahap 3C-UX (Mesin Papan Gambar `0.001×–10.000×`, 3 Profil Ruang Kerja, DAG Rollback/Suppress & WebGL2 Studio 3D) selesai & teruji lokal (61 tes workspace + 12 tes OCCT 7.6.3 asli + Playwright E2E 6 screenshot) — Menunggu persetujuan pengguna sebelum rilis `v0.3.0`.**  
+> Status: **Rilis `v0.3.0` — Tahap 3A–3C-1 (CI `53226193970` hijau 4/4 job incl. `occt-bridge-check`) & Tahap 3C-UX (Mesin Papan Gambar `0.001×–10.000×`, 3 Profil Ruang Kerja, DAG Rollback/Suppress & WebGL2 Studio 3D) selesai & teruji lokal (61 tes workspace + 12 tes OCCT 7.6.3 asli + Playwright E2E 6 screenshot) — Menerbitkan Draft Release `v0.3.0` untuk uji fisik desktop.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/draften` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia; diganti nama dari `-DraftCore` pada 2027-01-01).
 
