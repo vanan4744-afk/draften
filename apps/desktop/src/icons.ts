@@ -140,6 +140,24 @@ export const ICON_PATHS: Record<string, string> = {
     '<circle cx="9.2" cy="12" r="5.5"/><circle cx="14.8" cy="12" r="5.5" stroke-dasharray="2.4 2"/>',
   boolIntersect:
     '<circle cx="9.2" cy="12" r="5.5" stroke-dasharray="2 2"/><circle cx="14.8" cy="12" r="5.5" stroke-dasharray="2 2"/><path d="M12 7.3a5.5 5.5 0 0 1 0 9.4 5.5 5.5 0 0 1 0-9.4z"/>',
+  rect:
+    '<rect x="4.5" y="6.5" width="15" height="11" rx="0.8"/><circle cx="4.5" cy="6.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="19.5" cy="17.5" r="1.4" fill="currentColor" stroke="none"/>',
+  xline:
+    '<line x1="2.5" y1="21.5" x2="21.5" y2="2.5" stroke-dasharray="3 2"/><polyline points="6,21.5 2.5,21.5 2.5,18"/><polyline points="18,2.5 21.5,2.5 21.5,6"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
+  ray:
+    '<circle cx="5" cy="19" r="2.1"/><line x1="6.5" y1="17.5" x2="21" y2="3" stroke-dasharray="3.5 2"/><polyline points="16.5,3 21,3 21,7.5"/>',
+  cleanDoc:
+    '<path d="M14 4l6 6-9.5 9.5H4.5v-6L14 4z"/><line x1="11.5" y1="6.5" x2="17.5" y2="12.5"/><line x1="15" y1="20" x2="21" y2="20"/>',
+  matchStyle:
+    '<path d="M14 4l6 6-8 8H6v-6l8-8z"/><path d="M4 20h16" stroke-dasharray="2.5 2"/>',
+  perspective:
+    '<polygon points="4,6 20,6 16.5,18 7.5,18"/><line x1="12" y1="6" x2="12" y2="18" stroke-dasharray="2 2"/>',
+  suppress:
+    '<rect x="4.5" y="4.5" width="15" height="15" rx="2"/><line x1="8.5" y1="9" x2="8.5" y2="15"/><line x1="15.5" y1="9" x2="15.5" y2="15"/>',
+  rollback:
+    '<line x1="4" y1="14" x2="20" y2="14" stroke-width="2.2"/><polyline points="9,9 12,6 15,9"/><line x1="12" y1="6" x2="12" y2="14"/>',
+  sidebar:
+    '<rect x="3.5" y="4.5" width="17" height="15" rx="1.8"/><line x1="9" y1="4.5" x2="9" y2="19.5"/>',
 };
 
 export function renderIcon(name: keyof typeof ICON_PATHS, role: IconRole = 'mono', size = 20): string {

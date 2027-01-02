@@ -3,6 +3,9 @@ import type { Locale } from './types';
 export interface Translations {
   searchPlaceholder: string;
   workspaceLabel: string;
+  wsDefault3d: string;
+  wsDefault2d: string;
+  wsClassic2d: string;
   modeFull: string;
   modeSimple: string;
   undo: string;
@@ -17,6 +20,9 @@ export interface Translations {
     edit: string;
     model: string;
     annotate: string;
+    layers_blocks: string;
+    inspect_clean: string;
+    paper_plot: string;
     view: string;
     file: string;
     ai: string;
@@ -32,16 +38,22 @@ export interface Translations {
     aiPanel: string;
     previewTx: string;
     interface: string;
+    construction: string;
+    cleanTools: string;
+    quickTools: string;
   };
   tools: {
     select: string;
     line: string;
     polyline: string;
+    rect: string;
     circle: string;
     arc: string;
     ellipse: string;
     polygon: string;
     spline: string;
+    xline: string;
+    ray: string;
     move: string;
     copy: string;
     rotate: string;
@@ -52,12 +64,18 @@ export interface Translations {
     extend: string;
     fillet: string;
     chamfer: string;
+    measure: string;
+    match_prop: string;
+    cleanDrawing: string;
+    paramBlock: string;
+    quickTools: string;
     delete: string;
     grid: string;
     snap: string;
     osnap: string;
     ortho: string;
     polar: string;
+    dyn: string;
     resetView: string;
     iso: string;
     top: string;
@@ -148,8 +166,11 @@ export const I18N: Record<Locale, Translations> = {
   id: {
     searchPlaceholder: 'Cari perintah… (Ctrl+K)',
     workspaceLabel: 'Ruang Kerja',
-    modeFull: 'Lengkap (3D)',
-    modeSimple: 'Sederhana (2D)',
+    wsDefault3d: 'Default (3D Parametrik Pro)',
+    wsDefault2d: 'Default — Fokus 2D',
+    wsClassic2d: 'Klasik 2D',
+    modeFull: 'Default (3D Parametrik Pro)',
+    modeSimple: 'Sederhana (2D Ringan)',
     undo: 'Urungkan',
     redo: 'Ulangi',
     settings: 'Tema & Pengaturan',
@@ -162,6 +183,9 @@ export const I18N: Record<Locale, Translations> = {
       edit: 'Ubah',
       model: 'Model 3D',
       annotate: 'Anotasi',
+      layers_blocks: 'Layer & Blok',
+      inspect_clean: 'Ukur & Pembersih',
+      paper_plot: 'Ruang Kertas & Cetak',
       view: 'Tampilan',
       file: 'Berkas',
       ai: 'AI',
@@ -177,16 +201,22 @@ export const I18N: Record<Locale, Translations> = {
       aiPanel: 'Asisten Opsional',
       previewTx: 'Pratinjau Transaksi',
       interface: 'Antarmuka',
+      construction: 'Panduan Konstruksi',
+      cleanTools: 'Pembersih Gambar',
+      quickTools: 'Alat Cepat',
     },
     tools: {
       select: 'Pilih / Geser',
       line: 'Garis',
       polyline: 'Polyline',
+      rect: 'Persegi',
       circle: 'Lingkaran',
       arc: 'Busur',
       ellipse: 'Elips',
       polygon: 'Poligon',
       spline: 'Spline',
+      xline: 'Garis Konstruksi',
+      ray: 'Ray',
       move: 'Geser',
       copy: 'Salin',
       rotate: 'Putar',
@@ -197,12 +227,18 @@ export const I18N: Record<Locale, Translations> = {
       extend: 'Extend',
       fillet: 'Fillet',
       chamfer: 'Chamfer',
+      measure: 'Ukur',
+      match_prop: 'Salin Gaya',
+      cleanDrawing: 'Pembersih Gambar',
+      paramBlock: 'Blok Berparameter',
+      quickTools: 'Alat Cepat',
       delete: 'Hapus',
       grid: 'Grid',
       snap: 'Snap Grid',
       osnap: 'OSNAP',
       ortho: 'Ortho',
       polar: 'Polar',
+      dyn: 'DYN',
       resetView: 'Pas Layar',
       iso: 'Isometrik',
       top: 'Atas',
@@ -221,10 +257,10 @@ export const I18N: Record<Locale, Translations> = {
       theme: 'Tema',
       iconColors: 'Warna Ikon',
     },
-    dockLeftTitle: 'Struktur & Objek',
+    dockLeftTitle: 'Navigator Part & Struktur',
     dockRightTitle: 'Properti & Command Bus',
     entitiesLabel: 'Entitas',
-    noEntities: 'Belum ada objek. Pilih Garis atau Lingkaran lalu klik di kanvas.',
+    noEntities: 'Belum ada objek 2D. Ketik L / REC / C lalu Space, atau klik ikon di ribbon.',
     auditLog: 'Log Transaksi Command Bus',
     noAuditYet: 'Belum ada perintah dieksekusi.',
     docInfo: 'Info Dokumen',
@@ -237,7 +273,8 @@ export const I18N: Record<Locale, Translations> = {
     isoSni: 'Sudut 1 (ISO/SNI)',
     ansi: 'Sudut 3 (ANSI)',
     commandPrompt: 'Perintah:',
-    commandHint: 'Contoh: line 0,0 120,60  |  circle 60,30 20  |  undo  |  unit cm  |  theme dark',
+    commandHint:
+      'Ketik di kanvas (L, PL, REC, C, XL, RAY, M, CO, TR, DI + Space) atau perintah: line 0,0 120,60 | clean | undo',
     run: 'Kirim',
     cmdHeader: 'Jalur Perintah (Command Bus)',
     aiNoticeTitle: 'Hubungkan AI untuk memakai fitur ini',
@@ -245,8 +282,8 @@ export const I18N: Record<Locale, Translations> = {
       'Seluruh fungsi CAD inti Draften berjalan 100% offline tanpa AI. Fitur AI bersifat opsional dan memakai API key Anda sendiri (atau model lokal) yang disimpan di keychain OS mulai Tahap 9.',
     aiNoticeSub: 'Tidak ada API key bawaan • Tidak ada data dikirim tanpa izin eksplisit Anda.',
     previewBanner: 'Mode Pratinjau aktif — perubahan belum disimpan ke riwayat utama.',
-    futureBadge: 'Tahap 3',
-    futureTooltip: 'Dijadwalkan pada Tahap 3 (kernel Open CASCADE) — tidak dipalsukan di Tahap 1B.',
+    futureBadge: 'Tahap 3C-2',
+    futureTooltip: 'Dijadwalkan pada tahap berikutnya sesuai FEATURE_MATRIX.md — tanpa tombol palsu.',
     dialogThemeTitle: 'Tema, Warna & Pengaturan Antarmuka',
     themePreset: 'Preset Tema',
     themeLight: 'Terang (Default)',
@@ -273,29 +310,29 @@ export const I18N: Record<Locale, Translations> = {
     tutorialTitle: 'Panduan Cepat Draften (Offline)',
     tutorialSteps: [
       {
-        title: '1. Tata Letak & Dua Mode',
-        body: 'Gunakan dropdown "Ruang Kerja" di bilah atas untuk berpindah antara mode Sederhana (2D ringan) dan Lengkap (3D & panel inspektor). File proyek tetap sama.',
+        title: '1. Tiga Profil Ruang Kerja pada File .drf yang Sama',
+        body: 'Gunakan pemilih "Ruang Kerja" di bilah atas untuk berpindah antara Default (3D Parametrik Pro), Default — Fokus 2D, dan Klasik 2D (kanvas #212830). Seluruh geometri 2D & pohon fitur 3D tetap utuh.',
       },
       {
-        title: '2. Gambar Garis & Lingkaran',
-        body: 'Klik tool Garis (L) atau Lingkaran (C) di ribbon, lalu klik dua titik di kanvas — atau ketik "line 0,0 100,40" / "circle 50,20 18" di baris perintah bawah. Semua aksi lewat Unified Command Bus.',
+        title: '2. Ketik Langsung, Dynamic Input & Seleksi 2 Arah',
+        body: 'Ketik alias perintah langsung di kanvas (L, PL, REC, C, XL, RAY, M, CO, TR, DI) + Space/Enter. Tekan Tab untuk berpindah kolom Panjang/Sudut pada Dynamic Input, atau seret kiri→kanan (Window biru) / kanan→kiri (Crossing hijau).',
       },
       {
-        title: '3. Undo, Redo & Pratinjau',
-        body: 'Gunakan tombol Urungkan/Ulangi di bilah atas (Ctrl+Z / Ctrl+Y). Coba tombol "Uji Pratinjau" di tab Beranda untuk melihat transaksi aman Terima / Batal.',
+        title: '3. Pohon Fitur DAG, Rollback & Suppress',
+        body: 'Di Mode Default 3D, klik fitur pada Navigator untuk menyorot Induk/Turunan, tekan tombol Suppress untuk menonaktifkan fitur sementara, atau geser Rollback Bar untuk menelusuri riwayat pembentukan solid.',
       },
       {
-        title: '4. Tema Terpisah, Ikon & ViewCube',
-        body: 'Klik ViewCube (TOP/FRONT/RIGHT) di kanan atas kanvas untuk mengubah sudut pandang. Buka ikon Pengaturan untuk mengatur warna ribbon, kanvas, grid, panel, teks, dan highlight secara terpisah.',
+        title: '4. Tema Terpisah, ViewCube & Floating Context Toolbar',
+        body: 'Klik muka solid 3D untuk memunculkan Floating Context Toolbar (Sketsa di Muka, Ekstrusi, Potong, Fillet/Chamfer, Ukur), atau klik ViewCube untuk animasi kamera mulus.',
       },
     ],
     next: 'Lanjut',
     prev: 'Kembali',
     done: 'Selesai',
-    msgLineHint: 'Mode Garis aktif: klik titik awal, lalu titik akhir di kanvas.',
-    msgCircleHint: 'Mode Lingkaran aktif: klik titik pusat, lalu tentukan jari-jari.',
-    msgDeleteHint: 'Mode Hapus aktif: klik objek di kanvas atau di panel kiri untuk menghapus.',
-    msgSelectHint: 'Mode Pilih / Geser aktif: seret untuk menggeser kanvas, gulir untuk zoom.',
+    msgLineHint: 'Garis (L): klik titik awal → arahkan (Tab untuk Dynamic Input Panjang/Sudut) → klik titik akhir.',
+    msgCircleHint: 'Lingkaran (C): klik titik pusat → tentukan jari-jari (atau Tab untuk input presisi).',
+    msgDeleteHint: 'Hapus: klik objek di kanvas atau tekan Delete pada seleksi kotak.',
+    msgSelectHint: 'Pilih: klik objek, seret kiri→kanan (Window biru) atau kanan→kiri (Crossing hijau), gulir 0.001×–10.000×.',
     msgSaved: 'Dokumen tersimpan secara atomik ke',
     msgLoaded: 'Dokumen dibuka:',
     msgMigrated: 'Dimigrasi otomatis dari skema versi',
@@ -309,8 +346,11 @@ export const I18N: Record<Locale, Translations> = {
   en: {
     searchPlaceholder: 'Search command… (Ctrl+K)',
     workspaceLabel: 'Workspace',
-    modeFull: 'Full (3D)',
-    modeSimple: 'Simple (2D)',
+    wsDefault3d: 'Default (3D Parametric Pro)',
+    wsDefault2d: 'Default — 2D Focus',
+    wsClassic2d: 'Classic 2D',
+    modeFull: 'Default (3D Parametric Pro)',
+    modeSimple: 'Simple (Lightweight 2D)',
     undo: 'Undo',
     redo: 'Redo',
     settings: 'Theme & Settings',
@@ -320,9 +360,12 @@ export const I18N: Record<Locale, Translations> = {
     tabs: {
       home: 'Home',
       draw: 'Draw',
-      edit: 'Edit',
+      edit: 'Modify',
       model: '3D Model',
       annotate: 'Annotate',
+      layers_blocks: 'Layers & Blocks',
+      inspect_clean: 'Measure & Clean',
+      paper_plot: 'Paper & Plot',
       view: 'View',
       file: 'File',
       ai: 'AI',
@@ -338,16 +381,22 @@ export const I18N: Record<Locale, Translations> = {
       aiPanel: 'Optional Assistant',
       previewTx: 'Preview Transaction',
       interface: 'Interface',
+      construction: 'Construction Guides',
+      cleanTools: 'Clean Drawing',
+      quickTools: 'Quick Tools',
     },
     tools: {
       select: 'Select / Pan',
       line: 'Line',
       polyline: 'Polyline',
+      rect: 'Rectangle',
       circle: 'Circle',
       arc: 'Arc',
       ellipse: 'Ellipse',
       polygon: 'Polygon',
       spline: 'Spline',
+      xline: 'Construction Line',
+      ray: 'Ray',
       move: 'Move',
       copy: 'Copy',
       rotate: 'Rotate',
@@ -358,12 +407,18 @@ export const I18N: Record<Locale, Translations> = {
       extend: 'Extend',
       fillet: 'Fillet',
       chamfer: 'Chamfer',
+      measure: 'Measure',
+      match_prop: 'Match Style',
+      cleanDrawing: 'Clean Drawing',
+      paramBlock: 'Parametric Block',
+      quickTools: 'Quick Tools',
       delete: 'Delete',
       grid: 'Grid',
       snap: 'Grid Snap',
       osnap: 'OSNAP',
       ortho: 'Ortho',
       polar: 'Polar',
+      dyn: 'DYN',
       resetView: 'Fit View',
       iso: 'Isometric',
       top: 'Top',
@@ -382,10 +437,10 @@ export const I18N: Record<Locale, Translations> = {
       theme: 'Theme',
       iconColors: 'Icon Color',
     },
-    dockLeftTitle: 'Outline & Objects',
+    dockLeftTitle: 'Part Navigator & Structure',
     dockRightTitle: 'Properties & Command Bus',
     entitiesLabel: 'Entities',
-    noEntities: 'No geometry yet. Select Line or Circle and click on the viewport.',
+    noEntities: 'No 2D geometry yet. Type L / REC / C + Space, or pick a tool from the ribbon.',
     auditLog: 'Command Bus Transaction Log',
     noAuditYet: 'No commands executed yet.',
     docInfo: 'Document Info',
@@ -398,7 +453,8 @@ export const I18N: Record<Locale, Translations> = {
     isoSni: 'First Angle (ISO/SNI)',
     ansi: 'Third Angle (ANSI)',
     commandPrompt: 'Command:',
-    commandHint: 'Try: line 0,0 120,60  |  circle 60,30 20  |  undo  |  unit in  |  theme dark',
+    commandHint:
+      'Type on canvas (L, PL, REC, C, XL, RAY, M, CO, TR, DI + Space) or run: line 0,0 120,60 | clean | undo',
     run: 'Run',
     cmdHeader: 'Command Line (Command Bus)',
     aiNoticeTitle: 'Hubungkan AI untuk memakai fitur ini',
@@ -406,8 +462,8 @@ export const I18N: Record<Locale, Translations> = {
       'All core Draften CAD tools work 100% offline without AI. AI assistance is optional and uses your own API key (or local model) stored in OS keychain starting Stage 9.',
     aiNoticeSub: 'No bundled API keys • No data sent externally without explicit consent.',
     previewBanner: 'Preview mode active — changes are not committed to history yet.',
-    futureBadge: 'Stage 3',
-    futureTooltip: 'Scheduled for Stage 3 (Open CASCADE kernel) — not mocked in Stage 1B.',
+    futureBadge: 'Stage 3C-2',
+    futureTooltip: 'Scheduled for upcoming stage per FEATURE_MATRIX.md — zero fake buttons.',
     dialogThemeTitle: 'Theme, Colors & Interface Settings',
     themePreset: 'Theme Preset',
     themeLight: 'Light (Default)',
@@ -434,29 +490,29 @@ export const I18N: Record<Locale, Translations> = {
     tutorialTitle: 'Draften Quick Guide (Offline)',
     tutorialSteps: [
       {
-        title: '1. Clean Layout & Dual Modes',
-        body: 'Switch between Simple (lightweight 2D) and Full (3D & inspector panels) using the Workspace dropdown. Your .drf document stays identical.',
+        title: '1. Three Workspace Profiles Sharing One .drf Document',
+        body: 'Use the Workspace selector in the top bar to switch between Default (3D Parametric Pro), Default — 2D Focus, and Classic 2D (#212830 canvas). All 2D entities and 3D DAG features remain intact.',
       },
       {
-        title: '2. Draw Lines & Circles',
-        body: 'Pick Line (L) or Circle (C) from the ribbon and click two points on the canvas — or type "line 0,0 100,40" / "circle 50,20 18" below. Every mutation uses the Unified Command Bus.',
+        title: '2. Direct Canvas Typing, Dynamic Input & 2-Way Box Selection',
+        body: 'Type command aliases directly on the canvas (L, PL, REC, C, XL, RAY, M, CO, TR, DI) + Space/Enter. Press Tab to switch Length/Angle in Dynamic Input, or drag left→right (Window) / right→left (Crossing).',
       },
       {
-        title: '3. Undo, Redo & Preview',
-        body: 'Use Undo/Redo in the top bar (Ctrl+Z / Ctrl+Y). Try "Start Preview" on the Home tab to test isolated Accept / Cancel transactions.',
+        title: '3. DAG Feature Tree, Rollback & Suppress',
+        body: 'In Default 3D mode, select a feature to highlight Parents/Children, toggle Suppress, or drag the Rollback Bar to step through feature history.',
       },
       {
-        title: '4. Separate Theme Tokens & ViewCube',
-        body: 'Click the ViewCube (TOP/FRONT/RIGHT) in the top-right to switch camera views. Open Settings to customize ribbon, canvas, grid, panel, text, and highlight colors independently.',
+        title: '4. Separate Theme Tokens, ViewCube & Floating Context Toolbar',
+        body: 'Click any 3D solid face to open the Floating Context Toolbar (Sketch on Face, Extrude, Cut, Fillet/Chamfer, Measure), or click the ViewCube for smooth 250 ms camera transitions.',
       },
     ],
     next: 'Next',
     prev: 'Back',
     done: 'Done',
-    msgLineHint: 'Line active: click start point, then end point.',
-    msgCircleHint: 'Circle active: click center point, then drag/click radius.',
-    msgDeleteHint: 'Delete active: click an entity on canvas or in the outline list.',
-    msgSelectHint: 'Select / Pan active: drag to pan, scroll to zoom.',
+    msgLineHint: 'Line (L): click start point → aim (Tab for Length/Angle Dynamic Input) → click end point.',
+    msgCircleHint: 'Circle (C): click center point → set radius (or press Tab for numeric input).',
+    msgDeleteHint: 'Delete: click an entity on canvas or press Delete on box selection.',
+    msgSelectHint: 'Select: click entity, drag left→right (Window) or right→left (Crossing), scroll 0.001×–10,000×.',
     msgSaved: 'Atomically saved document to',
     msgLoaded: 'Opened document:',
     msgMigrated: 'Automatically migrated from schema version',

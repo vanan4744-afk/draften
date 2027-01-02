@@ -4,17 +4,22 @@ export type PaperOrientation = 'portrait' | 'landscape';
 export type ProjectionAngle = 'first_angle_iso_sni' | 'third_angle_ansi';
 export type ViewPreset = 'iso' | 'top' | 'front' | 'right';
 export type UiMode = 'simple' | 'full';
+export type WorkspaceProfile = 'default_3d' | 'default_2d' | 'classic_2d';
+export type Projection3DMode = 'perspective' | 'orthographic';
 export type Locale = 'id' | 'en';
 export type ThemeName = 'light' | 'dark' | 'custom';
 export type ToolId =
   | 'select'
   | 'line'
   | 'polyline'
+  | 'rect'
   | 'circle'
   | 'arc'
   | 'ellipse'
   | 'polygon'
   | 'spline'
+  | 'xline'
+  | 'ray'
   | 'move'
   | 'copy'
   | 'rotate'
@@ -25,9 +30,30 @@ export type ToolId =
   | 'extend'
   | 'fillet'
   | 'chamfer'
+  | 'measure'
+  | 'match_prop'
   | 'delete';
-export type RibbonTabId = 'home' | 'draw' | 'edit' | 'model' | 'annotate' | 'view' | 'file' | 'ai';
-export type SnapKind = 'endpoint' | 'midpoint' | 'center' | 'quadrant' | 'intersection' | 'nearest';
+export type RibbonTabId =
+  | 'home'
+  | 'draw'
+  | 'edit'
+  | 'model'
+  | 'annotate'
+  | 'layers_blocks'
+  | 'inspect_clean'
+  | 'paper_plot'
+  | 'view'
+  | 'file'
+  | 'ai';
+export type SnapKind =
+  | 'endpoint'
+  | 'midpoint'
+  | 'center'
+  | 'quadrant'
+  | 'intersection'
+  | 'perpendicular'
+  | 'tangent'
+  | 'nearest';
 
 export interface SnapCandidate {
   point: Point2;
@@ -56,7 +82,7 @@ export interface ColorRgba {
 export type LineType = 'continuous' | 'dashed' | 'dash_dot' | 'dotted' | 'center' | 'hidden';
 export type HatchPattern = 'diagonal' | 'cross' | 'horizontal' | 'vertical' | 'grid';
 export type LayoutMode = 'model' | 'paper';
-export type DockTab = 'objects' | 'layers' | 'blocks' | 'features';
+export type DockTab = 'objects' | 'layers' | 'blocks' | 'features' | 'constraints';
 
 export type PrimitiveSpec =
   | { shape: 'box'; width_mm: number; depth_mm: number; height_mm: number }
@@ -201,6 +227,7 @@ export interface FeatureNode {
   kind: DagNodeKind;
   depends_on: string[];
   visible: boolean;
+  suppressed?: boolean;
   dirty: boolean;
   eval_count: number;
 }
@@ -209,6 +236,7 @@ export interface FeatureDag {
   nodes: Record<string, FeatureNode>;
   order: string[];
   total_recomputes: number;
+  rollback_index?: number | null;
 }
 
 export interface MeshCacheStats {
@@ -295,7 +323,9 @@ export type EntityKind =
   | { type: 'text2_d'; position: Point2; text: string; height_mm: number; rotation_rad: number }
   | { type: 'leader2_d'; points: Point2[]; text: string; height_mm: number }
   | { type: 'hatch2_d'; boundary: Point2[]; pattern: HatchPattern; spacing_mm: number; angle_rad: number }
-  | { type: 'block_ref'; block_id: string; position: Point2; scale: number; rotation_rad: number };
+  | { type: 'block_ref'; block_id: string; position: Point2; scale: number; rotation_rad: number }
+  | { type: 'xline2_d'; origin: Point2; direction: Point2 }
+  | { type: 'ray2_d'; origin: Point2; direction: Point2 };
 
 export interface Entity {
   id: string;
@@ -346,10 +376,19 @@ export interface RenderText {
   color: ColorRgba;
 }
 
+export interface RenderInfiniteGuide {
+  entity_id: string;
+  origin_gpu: [number, number, number];
+  dir_gpu: [number, number, number];
+  bidirectional: boolean;
+  color: ColorRgba;
+}
+
 export interface RenderScene {
   origin_offset_mm: Point3;
   segments: RenderSegment[];
   texts?: RenderText[];
+  guides?: RenderInfiniteGuide[];
   total_entities: number;
   visible_entities: number;
 }

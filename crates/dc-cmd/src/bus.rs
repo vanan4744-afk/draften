@@ -71,6 +71,8 @@ enum InverseAction {
     },
     RestoreProjectionAngle(ProjectionAngle),
     RestoreOrigin(FloatingOrigin),
+    RestoreFeatureSuppressed(FeatureNodeId, bool),
+    RestoreDagRollback(Option<usize>),
 }
 
 #[derive(Debug, Clone)]
@@ -962,6 +964,116 @@ fn apply_payload(
             doc.touch();
             InverseAction::RemoveFeature(*id)
         }
+        CommandPayload::DeleteEntities { ids } => {
+            let mut inverses = Vec::new();
+            for id in ids {
+                if let Some(ent) = doc.entities.get(id).cloned() {
+                    if let Some(layer) = doc.layers.get(&ent.layer_id) {
+                        if layer.locked {
+                            continue;
+                        }
+                    }
+                    let removed = doc.remove_entity_raw(*id)?;
+                    inverses.push(InverseAction::RestoreEntity(removed));
+                }
+            }
+            InverseAction::Batch(inverses)
+        }
+        CommandPayload::SetEntityLayer { ids, layer_id } => {
+            if !doc.layers.contains_key(layer_id) {
+                return Err(CommandError::Document(DocError::LayerNotFound));
+            }
+            let mut inverses = Vec::new();
+            for id in ids {
+                if let Some(ent) = doc.entities.get_mut(id) {
+                    if ent.layer_id != *layer_id {
+                        let prev = ent.clone();
+                        ent.layer_id = *layer_id;
+                        inverses.push(InverseAction::RestoreEntity(prev));
+                    }
+                }
+            }
+            if !inverses.is_empty() {
+                doc.touch();
+            }
+            InverseAction::Batch(inverses)
+        }
+        CommandPayload::CleanDrawing {
+            remove_duplicates,
+            purge_unused,
+        } => {
+            let mut inverses = Vec::new();
+            if *remove_duplicates {
+                let mut seen = std::collections::BTreeSet::new();
+                let mut dup_ids = Vec::new();
+                for (id, ent) in &doc.entities {
+                    if let Some(layer) = doc.layers.get(&ent.layer_id) {
+                        if layer.locked {
+                            continue;
+                        }
+                    }
+                    if let Some(sig) = entity_dedup_key(ent) {
+                        if !seen.insert(sig) {
+                            dup_ids.push(*id);
+                        }
+                    }
+                }
+                for id in dup_ids {
+                    let removed = doc.remove_entity_raw(id)?;
+                    inverses.push(InverseAction::RestoreEntity(removed));
+                }
+            }
+            if *purge_unused {
+                let used_blocks: std::collections::BTreeSet<BlockId> = doc
+                    .entities
+                    .values()
+                    .filter_map(|e| match &e.kind {
+                        EntityKind::BlockRef { block_id, .. } => Some(*block_id),
+                        _ => None,
+                    })
+                    .collect();
+                let unused_blocks: Vec<BlockId> = doc
+                    .blocks
+                    .keys()
+                    .copied()
+                    .filter(|bid| !used_blocks.contains(bid))
+                    .collect();
+                for bid in unused_blocks {
+                    let blk = doc.remove_block_raw(bid)?;
+                    inverses.push(InverseAction::RestoreBlock(blk));
+                }
+
+                let used_layers: std::collections::BTreeSet<LayerId> =
+                    doc.entities.values().map(|e| e.layer_id).collect();
+                let empty_layers: Vec<LayerId> = doc
+                    .layers
+                    .values()
+                    .filter(|l| {
+                        l.id != doc.active_layer_id
+                            && l.name != "0"
+                            && !l.locked
+                            && !used_layers.contains(&l.id)
+                    })
+                    .map(|l| l.id)
+                    .collect();
+                for lid in empty_layers {
+                    let removed = doc.remove_layer_raw(lid)?;
+                    inverses.push(InverseAction::RestoreLayer(removed));
+                }
+            }
+            InverseAction::Batch(inverses)
+        }
+        CommandPayload::SetFeatureSuppressed { id, suppressed } => {
+            let prev = doc.feature_dag.set_suppressed(*id, *suppressed)?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RestoreFeatureSuppressed(*id, prev)
+        }
+        CommandPayload::SetDagRollback { index } => {
+            let prev = doc.feature_dag.set_rollback(*index);
+            doc.touch();
+            InverseAction::RestoreDagRollback(prev)
+        }
     };
 
     Ok((
@@ -974,6 +1086,78 @@ fn apply_payload(
         },
         inverse,
     ))
+}
+
+fn quantize_tol(v: f64) -> i64 {
+    (v / dc_math::tolerance::MERGE_TOL_MM).round() as i64
+}
+
+fn entity_dedup_key(ent: &Entity) -> Option<String> {
+    let lid = ent.layer_id.0;
+    match &ent.kind {
+        EntityKind::Line2D { start, end } => {
+            let mut p1 = (quantize_tol(start.x), quantize_tol(start.y));
+            let mut p2 = (quantize_tol(end.x), quantize_tol(end.y));
+            if p2 < p1 {
+                std::mem::swap(&mut p1, &mut p2);
+            }
+            Some(format!("L:{lid}:{p1:?}:{p2:?}"))
+        }
+        EntityKind::Circle2D { center, radius_mm } => Some(format!(
+            "C:{lid}:{}:{}:{}",
+            quantize_tol(center.x),
+            quantize_tol(center.y),
+            quantize_tol(*radius_mm)
+        )),
+        EntityKind::Arc2D {
+            center,
+            radius_mm,
+            start_angle_rad,
+            end_angle_rad,
+        } => Some(format!(
+            "A:{lid}:{}:{}:{}:{}:{}",
+            quantize_tol(center.x),
+            quantize_tol(center.y),
+            quantize_tol(*radius_mm),
+            quantize_tol(*start_angle_rad),
+            quantize_tol(*end_angle_rad)
+        )),
+        EntityKind::Polyline2D { points, closed } => {
+            let q: Vec<(i64, i64)> = points
+                .iter()
+                .map(|p| (quantize_tol(p.x), quantize_tol(p.y)))
+                .collect();
+            Some(format!("PL:{lid}:{closed}:{q:?}"))
+        }
+        EntityKind::Xline2D { origin, direction } => {
+            let len = direction.x.hypot(direction.y).max(1e-12);
+            let mut dx = direction.x / len;
+            let mut dy = direction.y / len;
+            if dx < -1e-9 || (dx.abs() <= 1e-9 && dy < 0.0) {
+                dx = -dx;
+                dy = -dy;
+            }
+            // Signed perpendicular distance from (0,0) identifies the same infinite line
+            let c_perp = origin.x * dy - origin.y * dx;
+            Some(format!(
+                "XL:{lid}:{}:{}:{}",
+                quantize_tol(dx),
+                quantize_tol(dy),
+                quantize_tol(c_perp)
+            ))
+        }
+        EntityKind::Ray2D { origin, direction } => {
+            let len = direction.x.hypot(direction.y).max(1e-12);
+            Some(format!(
+                "RY:{lid}:{}:{}:{}:{}",
+                quantize_tol(origin.x),
+                quantize_tol(origin.y),
+                quantize_tol(direction.x / len),
+                quantize_tol(direction.y / len)
+            ))
+        }
+        _ => None,
+    }
 }
 
 fn apply_inverse(doc: &mut Document, inverse: &InverseAction) -> Result<(), CommandError> {
@@ -1044,6 +1228,15 @@ fn apply_inverse(doc: &mut Document, inverse: &InverseAction) -> Result<(), Comm
         }
         InverseAction::RestoreOrigin(origin) => {
             doc.origin = *origin;
+            doc.touch();
+        }
+        InverseAction::RestoreFeatureSuppressed(id, prev) => {
+            let _ = doc.feature_dag.set_suppressed(*id, *prev);
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+        }
+        InverseAction::RestoreDagRollback(prev) => {
+            let _ = doc.feature_dag.set_rollback(*prev);
             doc.touch();
         }
     }

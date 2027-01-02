@@ -374,6 +374,8 @@ pub struct FeatureNode {
     pub depends_on: Vec<FeatureNodeId>,
     #[serde(default)]
     pub visible: bool,
+    #[serde(default)]
+    pub suppressed: bool,
     #[serde(default = "default_true")]
     pub dirty: bool,
     #[serde(default)]
@@ -393,6 +395,9 @@ pub struct FeatureDag {
     pub order: Vec<FeatureNodeId>,
     #[serde(default)]
     pub total_recomputes: u64,
+    /// Optional rollback bar cutoff index into `order` (`Some(k)` evaluates only `order[..k]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback_index: Option<usize>,
 }
 
 impl FeatureDag {
@@ -555,12 +560,19 @@ impl FeatureDag {
             kind,
             depends_on,
             visible: true,
+            suppressed: false,
             dirty: true,
             eval_count: 0,
         };
         self.nodes.insert(id, node);
         if !self.order.contains(&id) {
-            self.order.push(id);
+            if let Some(rb) = self.rollback_index {
+                let pos = rb.min(self.order.len());
+                self.order.insert(pos, id);
+                self.rollback_index = Some(pos + 1);
+            } else {
+                self.order.push(id);
+            }
         }
         if let Err(err) = self.topo_order() {
             self.nodes.remove(&id);
@@ -771,11 +783,51 @@ impl FeatureDag {
         Ok(evaluated)
     }
 
-    pub fn visible_primitives(&self) -> Vec<&FeatureNode> {
+    pub fn set_suppressed(
+        &mut self,
+        id: FeatureNodeId,
+        suppressed: bool,
+    ) -> Result<bool, DagError> {
+        let prev = {
+            let node = self.nodes.get_mut(&id).ok_or(DagError::UnknownNode(id))?;
+            let prev = node.suppressed;
+            node.suppressed = suppressed;
+            prev
+        };
+        self.mark_dirty_with_dependents(id);
+        Ok(prev)
+    }
+
+    pub fn set_rollback(&mut self, index: Option<usize>) -> Option<usize> {
+        let prev = self.rollback_index;
+        let clamped = index.filter(|&idx| idx < self.order.len());
+        if prev != clamped {
+            self.rollback_index = clamped;
+            self.total_recomputes += 1;
+        }
+        prev
+    }
+
+    pub fn is_rolled_back(&self, id: FeatureNodeId) -> bool {
+        let Some(limit) = self.rollback_index else {
+            return false;
+        };
         self.order
             .iter()
+            .position(|x| *x == id)
+            .map(|pos| pos >= limit)
+            .unwrap_or(false)
+    }
+
+    pub fn visible_primitives(&self) -> Vec<&FeatureNode> {
+        let limit = self.rollback_index.unwrap_or(self.order.len());
+        self.order
+            .iter()
+            .take(limit)
             .filter_map(|id| self.nodes.get(id))
-            .filter(|n| n.visible && matches!(n.kind, DagNodeKind::SolidPrimitive { .. }))
+            .filter(|n| {
+                n.visible && !n.suppressed && matches!(n.kind, DagNodeKind::SolidPrimitive { .. })
+            })
             .collect()
     }
 }

@@ -29,23 +29,59 @@ pub struct DagEvalOutput {
     pub sketch_planes: BTreeMap<FeatureNodeId, ResolvedPlane>,
 }
 
-/// Evaluate all parametric 3D nodes in `dag` using `kernel`.
+/// Evaluate all parametric 3D nodes in `dag` using `kernel`, honoring `rollback_index` and `suppressed`.
 pub fn evaluate_dag_solids(
     dag: &FeatureDag,
     kernel: &dyn GeometryKernel,
 ) -> Result<DagEvalOutput, KernelError> {
     let topo = dag.topo_order()?;
     let mut out = DagEvalOutput::default();
+    let mut passthru: BTreeMap<FeatureNodeId, FeatureNodeId> = BTreeMap::new();
+
+    let resolve_id = |mut id: FeatureNodeId, map: &BTreeMap<FeatureNodeId, FeatureNodeId>| {
+        let mut guard = 0usize;
+        while let Some(&next) = map.get(&id) {
+            if next == id || guard > 64 {
+                break;
+            }
+            id = next;
+            guard += 1;
+        }
+        id
+    };
 
     for node_id in topo {
+        if dag.is_rolled_back(node_id) {
+            continue;
+        }
         let Some(node) = dag.nodes.get(&node_id) else {
             continue;
         };
+        if node.suppressed {
+            match &node.kind {
+                DagNodeKind::ExtrudeFeature {
+                    target_solid: Some(target),
+                    ..
+                } => {
+                    passthru.insert(node_id, resolve_id(*target, &passthru));
+                }
+                DagNodeKind::EdgeModifyFeature { target_solid, .. } => {
+                    passthru.insert(node_id, resolve_id(*target_solid, &passthru));
+                }
+                DagNodeKind::BooleanFeature { base_solid, .. } => {
+                    passthru.insert(node_id, resolve_id(*base_solid, &passthru));
+                }
+                _ => {}
+            }
+            continue;
+        }
+
         match &node.kind {
             DagNodeKind::Parameter { .. } | DagNodeKind::ReferenceFeature { .. } => {}
             DagNodeKind::SketchFeature { sketch } => {
-                let resolved = resolve_sketch_plane(&sketch.plane, &out.solids)?;
-                out.sketch_planes.insert(node_id, resolved);
+                if let Ok(resolved) = resolve_sketch_plane(&sketch.plane, &out.solids) {
+                    out.sketch_planes.insert(node_id, resolved);
+                }
             }
             DagNodeKind::SolidPrimitive {
                 primitive,
@@ -63,6 +99,18 @@ pub fn evaluate_dag_solids(
                 target_solid,
                 color,
             } => {
+                if dag.is_rolled_back(*sketch_node)
+                    || dag
+                        .nodes
+                        .get(sketch_node)
+                        .map(|n| n.suppressed)
+                        .unwrap_or(true)
+                {
+                    if let Some(target) = target_solid {
+                        passthru.insert(node_id, resolve_id(*target, &passthru));
+                    }
+                    continue;
+                }
                 let (sketch, plane) = get_sketch_and_plane(dag, *sketch_node, &out)?;
                 let (profile_2d, circle_hint) = sample_sketch_loop(sketch, *loop_index)?;
 
@@ -76,34 +124,33 @@ pub fn evaluate_dag_solids(
                             *depth_mm,
                             *color,
                         )?;
-                        if let Some(target_id) = target_solid {
-                            let base = out.solids.get(target_id).ok_or_else(|| {
-                                KernelError::InvalidSolid(format!(
-                                    "extrude pad target_solid {target_id:?} did not produce a solid"
-                                ))
-                            })?;
-                            let merged = kernel.boolean_op(
-                                node_id,
-                                BooleanKind::Union,
-                                base,
-                                &pad,
-                                *color,
-                            )?;
-                            out.consumed.insert(*target_id);
-                            out.solids.insert(node_id, merged);
+                        if let Some(raw_target) = target_solid {
+                            let eff_target = resolve_id(*raw_target, &passthru);
+                            if let Some(base) = out.solids.get(&eff_target) {
+                                let merged = kernel.boolean_op(
+                                    node_id,
+                                    BooleanKind::Union,
+                                    base,
+                                    &pad,
+                                    *color,
+                                )?;
+                                out.consumed.insert(eff_target);
+                                out.solids.insert(node_id, merged);
+                            } else {
+                                out.solids.insert(node_id, pad);
+                            }
                         } else {
                             out.solids.insert(node_id, pad);
                         }
                     }
                     ExtrudeOp::Cut => {
-                        let target_id = target_solid.ok_or_else(|| {
+                        let raw_target = target_solid.ok_or_else(|| {
                             KernelError::InvalidSolid("extrude cut requires target_solid".into())
                         })?;
-                        let base = out.solids.get(&target_id).ok_or_else(|| {
-                            KernelError::InvalidSolid(format!(
-                                "extrude cut target_solid {target_id:?} did not produce a solid"
-                            ))
-                        })?;
+                        let eff_target = resolve_id(raw_target, &passthru);
+                        let Some(base) = out.solids.get(&eff_target) else {
+                            continue;
+                        };
                         let cut_plane = orient_cut_plane(&plane, *depth_mm, base, kernel)?;
                         let tool = kernel.extrude_loop(
                             node_id,
@@ -120,7 +167,7 @@ pub fn evaluate_dag_solids(
                             &tool,
                             base.color,
                         )?;
-                        out.consumed.insert(target_id);
+                        out.consumed.insert(eff_target);
                         out.solids.insert(node_id, cut_res);
                     }
                 }
@@ -132,6 +179,15 @@ pub fn evaluate_dag_solids(
                 angle_rad,
                 color,
             } => {
+                if dag.is_rolled_back(*sketch_node)
+                    || dag
+                        .nodes
+                        .get(sketch_node)
+                        .map(|n| n.suppressed)
+                        .unwrap_or(true)
+                {
+                    continue;
+                }
                 let (sketch, plane) = get_sketch_and_plane(dag, *sketch_node, &out)?;
                 let (profile_2d, circle_hint) = sample_sketch_loop(sketch, *loop_index)?;
                 let (axis_origin, axis_dir) = match axis {
@@ -160,19 +216,18 @@ pub fn evaluate_dag_solids(
                 tool_solid,
                 color,
             } => {
-                let base = out.solids.get(base_solid).ok_or_else(|| {
-                    KernelError::InvalidSolid(format!(
-                        "boolean base_solid {base_solid:?} did not produce a solid"
-                    ))
-                })?;
-                let tool = out.solids.get(tool_solid).ok_or_else(|| {
-                    KernelError::InvalidSolid(format!(
-                        "boolean tool_solid {tool_solid:?} did not produce a solid"
-                    ))
-                })?;
+                let eff_base = resolve_id(*base_solid, &passthru);
+                let eff_tool = resolve_id(*tool_solid, &passthru);
+                let Some(base) = out.solids.get(&eff_base) else {
+                    continue;
+                };
+                let Some(tool) = out.solids.get(&eff_tool) else {
+                    passthru.insert(node_id, eff_base);
+                    continue;
+                };
                 let res = kernel.boolean_op(node_id, *kind, base, tool, *color)?;
-                out.consumed.insert(*base_solid);
-                out.consumed.insert(*tool_solid);
+                out.consumed.insert(eff_base);
+                out.consumed.insert(eff_tool);
                 out.solids.insert(node_id, res);
             }
             DagNodeKind::EdgeModifyFeature {
@@ -181,20 +236,24 @@ pub fn evaluate_dag_solids(
                 spec,
                 color,
             } => {
-                let base = out.solids.get(target_solid).ok_or_else(|| {
-                    KernelError::InvalidSolid(format!(
-                        "edge modify target_solid {target_solid:?} did not produce a solid"
-                    ))
-                })?;
+                let eff_target = resolve_id(*target_solid, &passthru);
+                let Some(base) = out.solids.get(&eff_target) else {
+                    continue;
+                };
                 let res = kernel.modify_edges(node_id, base, target_edges, spec, *color)?;
-                out.consumed.insert(*target_solid);
+                out.consumed.insert(eff_target);
                 out.solids.insert(node_id, res);
             }
         }
     }
 
-    for id in &dag.order {
-        let is_vis = dag.nodes.get(id).map(|n| n.visible).unwrap_or(false);
+    let limit = dag.rollback_index.unwrap_or(dag.order.len());
+    for id in dag.order.iter().take(limit) {
+        let is_vis = dag
+            .nodes
+            .get(id)
+            .map(|n| n.visible && !n.suppressed)
+            .unwrap_or(false);
         if is_vis && !out.consumed.contains(id) {
             if let Some(solid) = out.solids.get(id) {
                 out.active_bodies.push(solid.clone());

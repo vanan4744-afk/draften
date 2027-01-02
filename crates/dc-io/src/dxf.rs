@@ -220,6 +220,9 @@ pub fn export_dxf(doc: &Document) -> String {
                     sanitize_dxf_text(text)
                 );
             }
+            EntityKind::Xline2D { .. } | EntityKind::Ray2D { .. } => {
+                // Non-printing infinite construction guides are intentionally omitted from plotted R12 output.
+            }
             EntityKind::DimensionLinear { .. }
             | EntityKind::DimensionRadius { .. }
             | EntityKind::DimensionAngular { .. }

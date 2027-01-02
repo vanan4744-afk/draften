@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 3C-1 (Inti Parametrik 3D: Extrude Pad/Cut, Revolve, Boolean, Fillet/Chamfer via TopoRef Anti-TNP + Uji OpenCASCADE Nyata & CI Job) selesai & teruji lokal (59 tes workspace default + 11 tes OCCT 7.6.3 asli + UI WebGL2 E2E + screenshot) — Menunggu persetujuan pengguna sebelum push & lanjut Tahap 3C-2.**  
+> Status: **Tahap 3C-1 (CI `53226193970` hijau 4/4 job incl. `occt-bridge-check`) & Tahap 3C-UX (Mesin Papan Gambar `0.001×–10.000×`, 3 Profil Ruang Kerja, DAG Rollback/Suppress & WebGL2 Studio 3D) selesai & teruji lokal (61 tes workspace + 12 tes OCCT 7.6.3 asli + Playwright E2E 6 screenshot) — Menunggu persetujuan pengguna sebelum rilis `v0.3.0`.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/draften` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia; diganti nama dari `-DraftCore` pada 2027-01-01).
 
@@ -607,4 +607,36 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
   - `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux lokal sehingga `src-tauri` (`pick_3d_ray`) dan job CI baru `occt-bridge-check` baru akan berjalan di runner GitHub Actions setelah commit Tahap 3C-1 di-push atas persetujuan pengguna.
   - Uji fisik pada perangkat Windows, macOS, dan Android untuk Tahap 3C-1 belum dilakukan.
   - **Commit disimpan lokal — berhenti menunggu konfirmasi eksplisit pengguna sebelum push ke `origin/main` dan lanjut ke Tahap 3C-2.**
+
+### Tahap 3C-UX (Mesin Papan Gambar `0.001×–10.000×`, 3 Profil Ruang Kerja, DAG Rollback/Suppress & WebGL2 Studio 3D) — 2027-01-02
+- **Verifikasi CI Tahap 3C-1:**
+  - Commit `31310f7` di-push ke `origin/main` → GitHub Actions CI run **`53226193970` `success` di seluruh 4 job** (`Rust Core`, `UI Build`, `Tauri v2 Shell Compile Check (src-tauri)`, dan **`occt-bridge-check`** dengan OpenCASCADE asli).
+- **Keputusan arsitektur & fitur Tahap 3C-UX selesai (100% clean-room, 0 tombol palsu, 0 nama merek kompetitor):**
+  1. **Mesin Papan Gambar Super Halus (`apps/desktop/src/viewport.ts`, `dc-cmd/src/osnap.rs`, `dc-doc/src/entity.rs`):**
+     - Zoom-to-cursor proporsional **`0.001×` hingga `10.000×`** (halus pada mouse wheel & trackpad), grid adaptif *cross-fade* bertahap (`opacity fade` tanpa lompat/berkedip).
+     - Smart Snap lengkap (`END` kotak, `MID` segitiga, `CEN` lingkaran, `INT` silang, `PERP` siku-siku, `TAN`), garis bantu *alignment tracking* tak hingga (`0°/15°/30°/45°/90°`), **Dynamic Input** (panjang/radius & sudut dekat kursor, `Tab` pindah kolom), **full crosshair**, serta seleksi kotak 2 arah (**Window** biru solid kiri→kanan, **Crossing** hijau putus-putus kanan→kiri).
+     - Entitas **`Xline2D`** (*Garis Konstruksi*) & **`Ray2D`** non-cetak dan non-extrude (`RenderScene.guides`, dikecualikan dari PDF/SVG/DXF & Paper Layout).
+     - Ketik perintah langsung dari kanvas (`L`, `PL`, `REC`, `C`, `XL`, `RAY`, `M`, `CO`, `RO`, `TR`, `EX`, `F`, `O`, `DI`, `MA` + `Space`/`Enter`; `Space` saat idle mengulang perintah terakhir; `Esc` batal).
+  2. **Tiga Profil Ruang Kerja Berbagi Satu `.drf` (`apps/desktop/src/main.ts`, `styles.css`, `i18n.ts`):**
+     - **`Default` (`default_3d` — 3D Parametrik Pro):** Resource Bar vertikal kiri ramping (*collapsible*), **Pohon Fitur DAG** dengan ***Rollback Bar*** (`SetDagRollback`), ***Suppress/Unsuppress*** (`SetFeatureSuppressed`), dan sorot otomatis **`INDUK` / `TURUNAN`**.
+     - **`Default — Fokus 2D` (`default_2d`):** Estetika modern Draften dengan tab 2D lengkap (**Gambar**, **Ubah**, **Anotasi**, **Layer & Blok**, **Ukur & Pembersih**, **Ruang Kertas & Cetak**, **Berkas**, **AI**) dan status bar bawah **`GRID F7 | ORTHO F8 | POLAR F10 | OSNAP F3 | DYN F12`**.
+     - **`Klasik 2D` (`classic_2d`):** Ribbon horizontal padat di atas (dioptimalkan agar tombol `Pas Layar` muat penuh di `1280px`), toolbar vertikal **`GBR` & `UBAH`** di kiri, panel properti ringkas di kanan, command line multi-baris di bawah, dan preset **kanvas gelap `#212830`** non-destruktif (tidak mengubah token tema Mode Default). Istilah orisinal Draften: **Blok Berparameter**, **Pembersih Gambar**, **Alat Cepat**, **Salin Gaya**.
+  3. **Viewport 3D WebGL2 Studio (`apps/desktop/src/webgl3d.ts`):**
+     - Sakelar **Perspektif / Ortografik 3D** dengan *ray-picking* akurat di kedua mode, animasi kamera **ViewCube** mulus (`~250 ms`), pencahayaan studio **3-titik** (*key + fill + rim*), *soft elliptical ground shadow*, lantai grid 3D *radial distance fade*, garis tepi tegas (*crease edges*), *per-face hover/selection highlight* (`uint a_face_id`), dan ***Floating Context Toolbar*** 5 tombol (*Sketsa Muka*, *Ekstrusi*, *Potong*, *Fillet*, *Ukur*).
+- **0 dependensi crate Rust / paket npm baru.**
+- **Bukti uji (Linux Ubuntu 24.04 + OpenCASCADE 7.6.3 + Chromium WebGL2):**
+  - `cargo fmt --all -- --check` & `rustfmt --edition 2021 --check apps/desktop/src-tauri/src/lib.rs`: **lolos**.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **0 error, 0 warning**.
+  - `cargo check -p dc-render --features native-wgpu`: **lolos**.
+  - `cargo test --workspace --all-targets`: **61 passed, 0 failed** (termasuk tes baru `stage_3c_ux_xline_ray_perp_tangent_clean_suppress_rollback` di `dc-cmd` dan `dag_suppress_and_rollback_preserve_manifold_bodies` di `golden_geometry.rs`).
+  - Build CMake `native/occt-bridge` + `cargo test -p dc-kernel-ffi --features occt` (OpenCASCADE 7.6.3 asli): **12 passed, 0 failed**.
+  - `npm --prefix apps/desktop run build`: **lolos** (`1.06s`, CSS `28.57 kB`, JS `279.23 kB`).
+  - Playwright E2E WebGL2 (`1280×760` + `390px` mobile): **`STAGE3C_UX_E2E_ALL_PASSED`** — `32` paket biner `DRFM` (`/api/mesh-binary`), `final_entities: 7`, `final_dag_nodes: 5`, `final_guides: 2` (`XLine` + `Ray`), `mobile_scroll_width: 390`, **`console_errors: []`, `page_errors: []`, `net_errors: []`**.
+  - Screenshot nyata terverifikasi visual: `stage3c_ux_default3d_light.png`, `stage3c_ux_default3d_dark.png`, `stage3c_ux_focus2d_light.png`, `stage3c_ux_focus2d_dark.png`, `stage3c_ux_classic2d_light_ui.png`, `stage3c_ux_classic2d_dark.png`.
+- **Batasan jujur tersisa:**
+  - Fitur yang belum dibangun (seperti *Sweep*, *Loft*, *Shell*, *Pattern*, *Direct Modeling*, *Break/Join/Array*, *Atribut/XRef*, *Plot CTB/STB*) diberi lencana tahap jujur (`aria-disabled="true"` / non-palsu) sesuai `FEATURE_MATRIX.md`.
+  - `libwebkit2gtk-4.1-dev` tidak tersedia di VM Linux lokal sehingga biner `src-tauri` desktop diverifikasi lewat job CI `tauri-check` saat push.
+  - Uji fisik pada perangkat Windows, macOS, dan Android untuk Tahap 3C-UX belum dilakukan.
+  - **Commit disimpan lokal — berhenti menunggu konfirmasi eksplisit pengguna sebelum push / rilis `v0.3.0`.**
+
 

@@ -1,7 +1,7 @@
 //! Zero-extra-dependency HTTP/JSON bridge wrapping Draften's real `CommandBus`,
 //! `dc-io` atomic `.drf` storage, and `dc-render` RTE `f32` vertex extractor.
 
-use dc_cmd::{find_osnap, CommandBus, CommandEnvelope, CommandSource, OsnapConfig};
+use dc_cmd::{find_osnap_with_anchor, CommandBus, CommandEnvelope, CommandSource, OsnapConfig};
 use dc_doc::Document;
 use dc_io::{
     encode_dcore, export_dwg_via_bridge, export_dxf, export_pdf, export_svg, import_dwg_via_bridge,
@@ -62,6 +62,8 @@ struct BytesReq {
 #[derive(Debug, Deserialize)]
 struct SnapReq {
     cursor: Point2,
+    #[serde(default)]
+    anchor: Option<Point2>,
     radius_mm: f64,
     #[serde(default)]
     config: Option<OsnapConfig>,
@@ -406,9 +408,10 @@ fn route_request(
             let Ok(guard) = state.lock() else {
                 return ("500 Internal Server Error", err_json("state lock poisoned"));
             };
-            let hit = find_osnap(
+            let hit = find_osnap_with_anchor(
                 guard.bus.visible_document(),
                 req.cursor,
+                req.anchor,
                 req.radius_mm,
                 req.config.unwrap_or_default(),
             );

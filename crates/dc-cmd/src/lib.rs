@@ -10,7 +10,7 @@ pub use bus::{CommandBus, CommandError};
 pub use command::{CommandEnvelope, CommandOutcome, CommandPayload, CommandSource};
 pub use macro_log::{MacroError, MacroRecorder, MacroScript, MACRO_FORMAT_VERSION};
 pub use modify::ModifyError;
-pub use osnap::{find_osnap, OsnapConfig, SnapCandidate, SnapKind};
+pub use osnap::{find_osnap, find_osnap_with_anchor, OsnapConfig, SnapCandidate, SnapKind};
 
 #[cfg(test)]
 mod tests {
@@ -915,6 +915,288 @@ mod tests {
         assert_eq!(bus.committed_document().feature_dag.nodes.len(), 3);
         bus.redo()?;
         assert_eq!(bus.committed_document().feature_dag.nodes.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn stage_3c_ux_xline_ray_perp_tangent_clean_suppress_rollback(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use dc_doc::{
+            BlockDef, BlockId, ColorRgba, EntityKind, FeatureNodeId, LayerId, LineType,
+            PrimitiveSpec,
+        };
+        use dc_math::{approx_eq_tol, Point3};
+
+        let mut bus = CommandBus::new(Document::new("3C-UX"));
+
+        // 1. Xline2D, Ray2D, Line2D, and Circle2D + Perpendicular & Tangent OSNAP
+        let line_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddLine2D {
+                id: line_id,
+                layer_id: None,
+                start: Point2::new(0.0, 0.0)?,
+                end: Point2::new(100.0, 0.0)?,
+                rationale: None,
+            },
+        ))?;
+        let dup_line_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddLine2D {
+                id: dup_line_id,
+                layer_id: None,
+                start: Point2::new(100.0, 0.0)?,
+                end: Point2::new(0.0, 0.0)?,
+                rationale: None,
+            },
+        ))?;
+        let xl_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddEntity2D {
+                id: xl_id,
+                layer_id: None,
+                kind: EntityKind::Xline2D {
+                    origin: Point2::new(40.0, -50.0)?,
+                    direction: Point2::new(0.0, 1.0)?,
+                },
+                rationale: None,
+            },
+        ))?;
+        let ray_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddEntity2D {
+                id: ray_id,
+                layer_id: None,
+                kind: EntityKind::Ray2D {
+                    origin: Point2::new(10.0, 10.0)?,
+                    direction: Point2::new(1.0, 1.0)?,
+                },
+                rationale: None,
+            },
+        ))?;
+        let cir_id = EntityId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddCircle2D {
+                id: cir_id,
+                layer_id: None,
+                center: Point2::new(50.0, 50.0)?,
+                radius_mm: 10.0,
+                rationale: None,
+            },
+        ))?;
+
+        // Intersection between horizontal segment (0..100, 0) and vertical Xline x=40 -> (40, 0)
+        let ix = find_osnap_with_anchor(
+            bus.committed_document(),
+            Point2::new(40.2, 0.1)?,
+            None,
+            2.0,
+            OsnapConfig::default(),
+        )
+        .ok_or("expected XLine intersection snap")?;
+        assert_eq!(ix.kind, SnapKind::Intersection);
+        assert!(approx_eq_tol(ix.point.x, 40.0, 1e-9) && approx_eq_tol(ix.point.y, 0.0, 1e-9));
+
+        // Perpendicular foot from anchor (62, 35) onto segment y=0 -> (62, 0)
+        let perp = find_osnap_with_anchor(
+            bus.committed_document(),
+            Point2::new(62.4, 0.3)?,
+            Some(Point2::new(62.0, 35.0)?),
+            2.0,
+            OsnapConfig::default(),
+        )
+        .ok_or("expected Perpendicular snap")?;
+        assert_eq!(perp.kind, SnapKind::Perpendicular);
+        assert!(approx_eq_tol(perp.point.x, 62.0, 1e-9) && approx_eq_tol(perp.point.y, 0.0, 1e-9));
+
+        // Tangent from external anchor (30, 50) to circle centered (50, 50) R=10:
+        // d = 20, cos(delta) = 10/20 = 0.5 -> delta = 60 deg from angle pi -> pi - pi/3 = 2pi/3
+        // T = (50 + 10*cos(120°), 50 + 10*sin(120°)) = (45.0, 58.660254...)
+        let tan = find_osnap_with_anchor(
+            bus.committed_document(),
+            Point2::new(45.1, 58.6)?,
+            Some(Point2::new(30.0, 50.0)?),
+            2.0,
+            OsnapConfig::default(),
+        )
+        .ok_or("expected Tangent snap")?;
+        assert_eq!(tan.kind, SnapKind::Tangent);
+        assert!(approx_eq_tol(tan.point.x, 45.0, 1e-6));
+        assert!(approx_eq_tol(
+            tan.point.y,
+            50.0 + 10.0 * (3.0_f64.sqrt() * 0.5),
+            1e-6
+        ));
+
+        // 2. Unused layer + unused block -> CleanDrawing removes duplicate line + purges both, Undo restores all!
+        let empty_layer = LayerId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::CreateLayer {
+                id: empty_layer,
+                name: "UnusedLayer".into(),
+                color: ColorRgba {
+                    r: 200,
+                    g: 50,
+                    b: 50,
+                    a: 255,
+                },
+                lineweight_mm: 0.35,
+                linetype: LineType::Dashed,
+            },
+        ))?;
+        let unused_blk = BlockId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::DefineBlock {
+                block: BlockDef {
+                    id: unused_blk,
+                    name: "UnusedBlk".into(),
+                    base_point: Point2::ORIGIN,
+                    entities: vec![EntityKind::Circle2D {
+                        center: Point2::ORIGIN,
+                        radius_mm: 4.0,
+                    }],
+                    description: None,
+                },
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 5);
+        assert_eq!(bus.committed_document().layers.len(), 2);
+        assert_eq!(bus.committed_document().blocks.len(), 1);
+
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::CleanDrawing {
+                remove_duplicates: true,
+                purge_unused: true,
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 4);
+        assert_eq!(bus.committed_document().layers.len(), 1);
+        assert_eq!(bus.committed_document().blocks.len(), 0);
+
+        bus.undo()?;
+        assert_eq!(bus.committed_document().entity_count(), 5);
+        assert_eq!(bus.committed_document().layers.len(), 2);
+        assert_eq!(bus.committed_document().blocks.len(), 1);
+
+        // 3. SetEntityLayer (Salin Gaya) & DeleteEntities (Window/Crossing multi-delete)
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::SetEntityLayer {
+                ids: vec![xl_id, ray_id],
+                layer_id: empty_layer,
+            },
+        ))?;
+        assert_eq!(
+            bus.committed_document()
+                .entities
+                .get(&xl_id)
+                .map(|e| e.layer_id),
+            Some(empty_layer)
+        );
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::DeleteEntities {
+                ids: vec![xl_id, ray_id],
+            },
+        ))?;
+        assert_eq!(bus.committed_document().entity_count(), 3);
+        bus.undo()?;
+        assert_eq!(bus.committed_document().entity_count(), 5);
+
+        // 4. DAG Suppress & Rollback Bar with Undo/Redo
+        let f1 = FeatureNodeId::new();
+        let f2 = FeatureNodeId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddSolidPrimitive {
+                id: f1,
+                name: "BaseBox".into(),
+                primitive: PrimitiveSpec::Box {
+                    width_mm: 20.0,
+                    depth_mm: 20.0,
+                    height_mm: 10.0,
+                },
+                origin_mm: Point3::ORIGIN,
+                color: [100, 140, 200, 255],
+                depends_on: vec![],
+            },
+        ))?;
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddSolidPrimitive {
+                id: f2,
+                name: "BossCyl".into(),
+                primitive: PrimitiveSpec::Cylinder {
+                    radius_mm: 5.0,
+                    height_mm: 15.0,
+                    segments: 24,
+                },
+                origin_mm: Point3::ORIGIN,
+                color: [80, 170, 140, 255],
+                depends_on: vec![f1],
+            },
+        ))?;
+        assert_eq!(
+            bus.committed_document()
+                .feature_dag
+                .visible_primitives()
+                .len(),
+            2
+        );
+
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::SetFeatureSuppressed {
+                id: f2,
+                suppressed: true,
+            },
+        ))?;
+        assert_eq!(
+            bus.committed_document()
+                .feature_dag
+                .visible_primitives()
+                .len(),
+            1
+        );
+        bus.undo()?;
+        assert_eq!(
+            bus.committed_document()
+                .feature_dag
+                .visible_primitives()
+                .len(),
+            2
+        );
+
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::SetDagRollback { index: Some(1) },
+        ))?;
+        assert_eq!(bus.committed_document().feature_dag.rollback_index, Some(1));
+        assert_eq!(
+            bus.committed_document()
+                .feature_dag
+                .visible_primitives()
+                .len(),
+            1
+        );
+        bus.undo()?;
+        assert_eq!(bus.committed_document().feature_dag.rollback_index, None);
+        assert_eq!(
+            bus.committed_document()
+                .feature_dag
+                .visible_primitives()
+                .len(),
+            2
+        );
+
         Ok(())
     }
 }

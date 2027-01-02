@@ -1,12 +1,13 @@
-//! Pure `f64` Object Snap (OSNAP) query engine for Draften Stage 2A.
+//! Pure `f64` Object Snap (OSNAP) query engine for Draften (`Endpoint`, `Midpoint`,
+//! `Center`, `Quadrant`, `Intersection`, `Perpendicular`, `Tangent`, `Nearest`).
 
 use dc_doc::{Document, EntityId, EntityKind};
 use dc_math::{
-    closest_point_on_circle, closest_point_on_segment, intersect_segments,
+    ccw_sweep_rad, closest_point_on_circle, closest_point_on_segment, intersect_segments,
     regular_polygon_vertices, Point2,
 };
 use serde::{Deserialize, Serialize};
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -16,6 +17,8 @@ pub enum SnapKind {
     Center,
     Quadrant,
     Intersection,
+    Perpendicular,
+    Tangent,
     Nearest,
 }
 
@@ -26,6 +29,10 @@ pub struct SnapCandidate {
     pub entity_id: Option<EntityId>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Bitflag/config options for active OSNAP modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OsnapConfig {
@@ -34,6 +41,10 @@ pub struct OsnapConfig {
     pub center: bool,
     pub quadrant: bool,
     pub intersection: bool,
+    #[serde(default = "default_true")]
+    pub perpendicular: bool,
+    #[serde(default = "default_true")]
+    pub tangent: bool,
     pub nearest: bool,
 }
 
@@ -45,20 +56,170 @@ impl Default for OsnapConfig {
             center: true,
             quadrant: true,
             intersection: true,
+            perpendicular: true,
+            tangent: true,
             nearest: false,
         }
     }
 }
 
-/// Find the highest-priority OSNAP candidate within `radius_mm` of `cursor`.
+#[derive(Clone, Copy)]
+enum LinePrim {
+    Segment(EntityId, Point2, Point2),
+    Ray(EntityId, Point2, Point2),
+    Xline(EntityId, Point2, Point2),
+}
+
+fn angle_on_arc(angle: f64, start: f64, end: f64) -> bool {
+    let sweep = ccw_sweep_rad(start, end);
+    let mut rel = (angle - start).rem_euclid(TAU);
+    if rel < 0.0 {
+        rel += TAU;
+    }
+    rel <= sweep + 1e-7
+}
+
+fn foot_on_line_prim(anchor: Point2, prim: LinePrim) -> Option<(EntityId, Point2)> {
+    match prim {
+        LinePrim::Segment(id, a, b) => {
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let len2 = dx * dx + dy * dy;
+            if len2 <= 1e-12 {
+                return None;
+            }
+            let t = ((anchor.x - a.x) * dx + (anchor.y - a.y) * dy) / len2;
+            if !(0.0..=1.0).contains(&t) {
+                return None;
+            }
+            Some((
+                id,
+                Point2 {
+                    x: a.x + t * dx,
+                    y: a.y + t * dy,
+                },
+            ))
+        }
+        LinePrim::Ray(id, origin, dir) => {
+            let len2 = dir.x * dir.x + dir.y * dir.y;
+            if len2 <= 1e-12 {
+                return None;
+            }
+            let t = ((anchor.x - origin.x) * dir.x + (anchor.y - origin.y) * dir.y) / len2;
+            if t < 0.0 {
+                return None;
+            }
+            Some((
+                id,
+                Point2 {
+                    x: origin.x + t * dir.x,
+                    y: origin.y + t * dir.y,
+                },
+            ))
+        }
+        LinePrim::Xline(id, origin, dir) => {
+            let len2 = dir.x * dir.x + dir.y * dir.y;
+            if len2 <= 1e-12 {
+                return None;
+            }
+            let t = ((anchor.x - origin.x) * dir.x + (anchor.y - origin.y) * dir.y) / len2;
+            Some((
+                id,
+                Point2 {
+                    x: origin.x + t * dir.x,
+                    y: origin.y + t * dir.y,
+                },
+            ))
+        }
+    }
+}
+
+fn intersect_line_prims(a: LinePrim, b: LinePrim) -> Option<(EntityId, Point2)> {
+    match (a, b) {
+        (LinePrim::Segment(id_a, a1, a2), LinePrim::Segment(id_b, b1, b2)) => {
+            if id_a == id_b {
+                return None;
+            }
+            intersect_segments(a1, a2, b1, b2).map(|p| (id_a, p))
+        }
+        _ => {
+            let (id_a, p, r, t_min, t_max) = match a {
+                LinePrim::Segment(id, s, e) => (
+                    id,
+                    s,
+                    Point2 {
+                        x: e.x - s.x,
+                        y: e.y - s.y,
+                    },
+                    0.0,
+                    1.0,
+                ),
+                LinePrim::Ray(id, o, d) => (id, o, d, 0.0, f64::INFINITY),
+                LinePrim::Xline(id, o, d) => (id, o, d, f64::NEG_INFINITY, f64::INFINITY),
+            };
+            let (id_b, q, s, u_min, u_max) = match b {
+                LinePrim::Segment(id, s0, e0) => (
+                    id,
+                    s0,
+                    Point2 {
+                        x: e0.x - s0.x,
+                        y: e0.y - s0.y,
+                    },
+                    0.0,
+                    1.0,
+                ),
+                LinePrim::Ray(id, o, d) => (id, o, d, 0.0, f64::INFINITY),
+                LinePrim::Xline(id, o, d) => (id, o, d, f64::NEG_INFINITY, f64::INFINITY),
+            };
+            if id_a == id_b {
+                return None;
+            }
+            let rxs = r.x * s.y - r.y * s.x;
+            if rxs.abs() <= 1e-12 {
+                return None;
+            }
+            let qmp = Point2 {
+                x: q.x - p.x,
+                y: q.y - p.y,
+            };
+            let t = (qmp.x * s.y - qmp.y * s.x) / rxs;
+            let u = (qmp.x * r.y - qmp.y * r.x) / rxs;
+            if t >= t_min - 1e-9 && t <= t_max + 1e-9 && u >= u_min - 1e-9 && u <= u_max + 1e-9 {
+                Some((
+                    id_a,
+                    Point2 {
+                        x: p.x + t * r.x,
+                        y: p.y + t * r.y,
+                    },
+                ))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Find the highest-priority OSNAP candidate within `radius_mm` of `cursor` without an active anchor.
 pub fn find_osnap(
     doc: &Document,
     cursor: Point2,
     radius_mm: f64,
     cfg: OsnapConfig,
 ) -> Option<SnapCandidate> {
+    find_osnap_with_anchor(doc, cursor, None, radius_mm, cfg)
+}
+
+/// Find the highest-priority OSNAP candidate within `radius_mm` of `cursor`, using `anchor`
+/// (if present) for exact `Perpendicular` and `Tangent` computations.
+pub fn find_osnap_with_anchor(
+    doc: &Document,
+    cursor: Point2,
+    anchor: Option<Point2>,
+    radius_mm: f64,
+    cfg: OsnapConfig,
+) -> Option<SnapCandidate> {
     let mut best_priority: Option<(u8, f64, SnapCandidate)> = None;
-    let mut segments: Vec<(EntityId, Point2, Point2)> = Vec::new();
+    let mut line_prims: Vec<LinePrim> = Vec::new();
 
     let mut consider =
         |point: Point2, kind: SnapKind, priority: u8, entity_id: Option<EntityId>| {
@@ -88,7 +249,7 @@ pub fn find_osnap(
         }
         match &entity.kind {
             EntityKind::Line2D { start, end } => {
-                segments.push((entity.id, *start, *end));
+                line_prims.push(LinePrim::Segment(entity.id, *start, *end));
                 if cfg.endpoint {
                     consider(*start, SnapKind::Endpoint, 1, Some(entity.id));
                     consider(*end, SnapKind::Endpoint, 1, Some(entity.id));
@@ -105,6 +266,32 @@ pub fn find_osnap(
                     );
                 }
             }
+            EntityKind::Xline2D { origin, direction } => {
+                line_prims.push(LinePrim::Xline(entity.id, *origin, *direction));
+                if cfg.endpoint {
+                    consider(*origin, SnapKind::Endpoint, 1, Some(entity.id));
+                }
+                if cfg.nearest {
+                    if let Some((_, foot)) =
+                        foot_on_line_prim(cursor, LinePrim::Xline(entity.id, *origin, *direction))
+                    {
+                        consider(foot, SnapKind::Nearest, 5, Some(entity.id));
+                    }
+                }
+            }
+            EntityKind::Ray2D { origin, direction } => {
+                line_prims.push(LinePrim::Ray(entity.id, *origin, *direction));
+                if cfg.endpoint {
+                    consider(*origin, SnapKind::Endpoint, 1, Some(entity.id));
+                }
+                if cfg.nearest {
+                    if let Some((_, foot)) =
+                        foot_on_line_prim(cursor, LinePrim::Ray(entity.id, *origin, *direction))
+                    {
+                        consider(foot, SnapKind::Nearest, 5, Some(entity.id));
+                    }
+                }
+            }
             EntityKind::Polyline2D { points, closed } => {
                 if cfg.endpoint {
                     for p in points {
@@ -112,7 +299,7 @@ pub fn find_osnap(
                     }
                 }
                 for w in points.windows(2) {
-                    segments.push((entity.id, w[0], w[1]));
+                    line_prims.push(LinePrim::Segment(entity.id, w[0], w[1]));
                     if cfg.midpoint {
                         consider(w[0].midpoint(w[1]), SnapKind::Midpoint, 2, Some(entity.id));
                     }
@@ -128,7 +315,7 @@ pub fn find_osnap(
                 if *closed && points.len() >= 3 {
                     let a = points[points.len() - 1];
                     let b = points[0];
-                    segments.push((entity.id, a, b));
+                    line_prims.push(LinePrim::Segment(entity.id, a, b));
                     if cfg.midpoint {
                         consider(a.midpoint(b), SnapKind::Midpoint, 2, Some(entity.id));
                     }
@@ -153,6 +340,41 @@ pub fn find_osnap(
                             3,
                             Some(entity.id),
                         );
+                    }
+                }
+                if let Some(anc) = anchor {
+                    let dx = anc.x - center.x;
+                    let dy = anc.y - center.y;
+                    let d = dx.hypot(dy);
+                    if cfg.tangent && d > *r + 1e-6 {
+                        let base_a = dy.atan2(dx);
+                        let delta = (*r / d).clamp(-1.0, 1.0).acos();
+                        for a in [base_a + delta, base_a - delta] {
+                            consider(
+                                Point2 {
+                                    x: center.x + r * a.cos(),
+                                    y: center.y + r * a.sin(),
+                                },
+                                SnapKind::Tangent,
+                                2,
+                                Some(entity.id),
+                            );
+                        }
+                    }
+                    if cfg.perpendicular && d > 1e-6 {
+                        let ux = dx / d;
+                        let uy = dy / d;
+                        for sgn in [1.0, -1.0] {
+                            consider(
+                                Point2 {
+                                    x: center.x + sgn * r * ux,
+                                    y: center.y + sgn * r * uy,
+                                },
+                                SnapKind::Perpendicular,
+                                2,
+                                Some(entity.id),
+                            );
+                        }
                     }
                 }
                 if cfg.nearest {
@@ -194,7 +416,7 @@ pub fn find_osnap(
                     );
                 }
                 if cfg.midpoint {
-                    let sweep = dc_math::ccw_sweep_rad(*start_angle_rad, *end_angle_rad);
+                    let sweep = ccw_sweep_rad(*start_angle_rad, *end_angle_rad);
                     let mid_a = start_angle_rad + 0.5 * sweep;
                     consider(
                         Point2 {
@@ -205,6 +427,44 @@ pub fn find_osnap(
                         2,
                         Some(entity.id),
                     );
+                }
+                if let Some(anc) = anchor {
+                    let dx = anc.x - center.x;
+                    let dy = anc.y - center.y;
+                    let d = dx.hypot(dy);
+                    if cfg.tangent && d > *r + 1e-6 {
+                        let base_a = dy.atan2(dx);
+                        let delta = (*r / d).clamp(-1.0, 1.0).acos();
+                        for a in [base_a + delta, base_a - delta] {
+                            if angle_on_arc(a, *start_angle_rad, *end_angle_rad) {
+                                consider(
+                                    Point2 {
+                                        x: center.x + r * a.cos(),
+                                        y: center.y + r * a.sin(),
+                                    },
+                                    SnapKind::Tangent,
+                                    2,
+                                    Some(entity.id),
+                                );
+                            }
+                        }
+                    }
+                    if cfg.perpendicular && d > 1e-6 {
+                        let base_a = dy.atan2(dx);
+                        for a in [base_a, base_a + std::f64::consts::PI] {
+                            if angle_on_arc(a, *start_angle_rad, *end_angle_rad) {
+                                consider(
+                                    Point2 {
+                                        x: center.x + r * a.cos(),
+                                        y: center.y + r * a.sin(),
+                                    },
+                                    SnapKind::Perpendicular,
+                                    2,
+                                    Some(entity.id),
+                                );
+                            }
+                        }
+                    }
                 }
             }
             EntityKind::Ellipse2D {
@@ -246,7 +506,7 @@ pub fn find_osnap(
                         consider(*v, SnapKind::Endpoint, 1, Some(entity.id));
                     }
                     let next = verts[(idx + 1) % verts.len()];
-                    segments.push((entity.id, *v, next));
+                    line_prims.push(LinePrim::Segment(entity.id, *v, next));
                     if cfg.midpoint {
                         consider(v.midpoint(next), SnapKind::Midpoint, 2, Some(entity.id));
                     }
@@ -300,16 +560,21 @@ pub fn find_osnap(
         }
     }
 
-    if cfg.intersection {
-        for i in 0..segments.len() {
-            for j in (i + 1)..segments.len() {
-                if segments[i].0 == segments[j].0 {
-                    continue;
+    if cfg.perpendicular {
+        if let Some(anc) = anchor {
+            for &prim in &line_prims {
+                if let Some((id, foot)) = foot_on_line_prim(anc, prim) {
+                    consider(foot, SnapKind::Perpendicular, 2, Some(id));
                 }
-                if let Some(hit) =
-                    intersect_segments(segments[i].1, segments[i].2, segments[j].1, segments[j].2)
-                {
-                    consider(hit, SnapKind::Intersection, 1, Some(segments[i].0));
+            }
+        }
+    }
+
+    if cfg.intersection {
+        for i in 0..line_prims.len() {
+            for j in (i + 1)..line_prims.len() {
+                if let Some((id, hit)) = intersect_line_prims(line_prims[i], line_prims[j]) {
+                    consider(hit, SnapKind::Intersection, 1, Some(id));
                 }
             }
         }

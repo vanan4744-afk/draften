@@ -455,13 +455,22 @@ export const draftenApi = {
     );
   },
 
-  snapQuery(cursor: { x: number; y: number }, radiusMm: number) {
+  snapQuery(
+    cursor: { x: number; y: number },
+    radiusMm: number,
+    anchor?: { x: number; y: number } | null,
+  ) {
     return invokeOrFetch<{
       snap: { point: { x: number; y: number }; kind: string; entity_id?: string | null } | null;
-    }>('snap_query', { cursor, radiusMm }, '/api/snap', {
-      method: 'POST',
-      body: JSON.stringify({ cursor, radius_mm: radiusMm }),
-    });
+    }>(
+      'snap_query',
+      { cursor, anchor: anchor ?? null, radiusMm },
+      '/api/snap',
+      {
+        method: 'POST',
+        body: JSON.stringify({ cursor, anchor: anchor ?? null, radius_mm: radiusMm }),
+      },
+    );
   },
 
   createLayer(
@@ -840,6 +849,60 @@ export const draftenApi = {
         },
         source,
         opts.name,
+      ),
+    );
+  },
+
+  deleteEntities(ids: string[], source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope({ cmd: 'delete_entities', ids }, source, `Delete ${ids.length} entities`),
+    );
+  },
+
+  setEntityLayer(ids: string[], layerId: string, source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        { cmd: 'set_entity_layer', ids, layer_id: layerId },
+        source,
+        `Salin Gaya (${ids.length})`,
+      ),
+    );
+  },
+
+  cleanDrawing(
+    removeDuplicates = true,
+    purgeUnused = true,
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'clean_drawing',
+          remove_duplicates: removeDuplicates,
+          purge_unused: purgeUnused,
+        },
+        source,
+        'Pembersih Gambar',
+      ),
+    );
+  },
+
+  setFeatureSuppressed(id: string, suppressed: boolean, source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        { cmd: 'set_feature_suppressed', id, suppressed },
+        source,
+        suppressed ? 'Suppress fitur' : 'Unsuppress fitur',
+      ),
+    );
+  },
+
+  setDagRollback(index: number | null, source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        { cmd: 'set_dag_rollback', index },
+        source,
+        index === null ? 'Rollback → Akhir' : `Rollback → #${index}`,
       ),
     );
   },

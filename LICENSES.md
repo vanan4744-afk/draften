@@ -1,6 +1,6 @@
 # LICENSES.md — Daftar Dependensi, Lisensi, & Risiko Hukum Draften
 
-> Status: **Tahap 3C-1 — 0 dependensi crate/npm baru pada build default; `Open CASCADE 7.6.3` (LGPL-2.1 + OCCT Exception) & `oneTBB` (Apache-2.0) terverifikasi lewat tautan dinamis opsional `--features occt` di Linux lokal & job CI `occt-bridge-check`.**  
+> Status: **Tahap 3C-UX — 0 dependensi crate/npm baru pada build default; `Open CASCADE 7.6.3` (LGPL-2.1 + OCCT Exception) & `oneTBB` (Apache-2.0) terverifikasi lewat tautan dinamis opsional `--features occt` di Linux lokal (`12/12` tes) & job CI `occt-bridge-check`.**  
 > File ini wajib diperbarui setiap kali crate, paket npm, library C++, atau bridge eksternal ditambahkan.
 
 ## 1. Kebijakan Lisensi Inti Draften

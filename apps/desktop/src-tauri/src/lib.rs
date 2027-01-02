@@ -4,8 +4,8 @@
 //! works identically over native Tauri IPC (desktop/Android) and HTTP loopback (browser/dev).
 
 use dc_cmd::{
-    find_osnap, CommandBus, CommandEnvelope, CommandOutcome, CommandSource, OsnapConfig,
-    SnapCandidate,
+    find_osnap_with_anchor, CommandBus, CommandEnvelope, CommandOutcome, CommandSource,
+    OsnapConfig, SnapCandidate,
 };
 use dc_doc::Document;
 use dc_io::{
@@ -317,6 +317,7 @@ fn load_drf(path: String, state: State<'_, CoreState>) -> Result<LoadResponse, S
 #[tauri::command]
 fn snap_query(
     cursor: Point2,
+    anchor: Option<Point2>,
     radius_mm: f64,
     config: Option<OsnapConfig>,
     state: State<'_, CoreState>,
@@ -325,9 +326,10 @@ fn snap_query(
         .inner
         .lock()
         .map_err(|_| "state lock poisoned".to_owned())?;
-    let snap = find_osnap(
+    let snap = find_osnap_with_anchor(
         guard.bus.visible_document(),
         cursor,
+        anchor,
         radius_mm,
         config.unwrap_or_default(),
     );

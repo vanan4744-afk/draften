@@ -51,6 +51,16 @@ pub struct RenderText {
     pub color: ColorRgba,
 }
 
+/// Infinite or semi-infinite non-printing construction guide (`Xline2D` / `Ray2D`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RenderInfiniteGuide {
+    pub entity_id: EntityId,
+    pub origin_gpu: [f32; 3],
+    pub dir_gpu: [f32; 3],
+    pub bidirectional: bool,
+    pub color: ColorRgba,
+}
+
 /// Complete extracted scene frame suitable for WebGL/WebGPU/Canvas2D upload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RenderScene {
@@ -59,6 +69,8 @@ pub struct RenderScene {
     pub segments: Vec<RenderSegment>,
     #[serde(default)]
     pub texts: Vec<RenderText>,
+    #[serde(default)]
+    pub guides: Vec<RenderInfiniteGuide>,
     pub total_entities: usize,
     pub visible_entities: usize,
 }
@@ -158,6 +170,7 @@ pub fn extract_scene(doc: &Document, circle_segments: usize) -> RenderScene {
     let seg_count = circle_segments.max(12);
     let mut segments = Vec::with_capacity(doc.entity_count());
     let mut texts = Vec::new();
+    let mut guides = Vec::new();
     let mut visible_entities = 0usize;
 
     for entity in doc.entities.values() {
@@ -168,24 +181,57 @@ pub fn extract_scene(doc: &Document, circle_segments: usize) -> RenderScene {
             continue;
         }
         visible_entities += 1;
-        emit_entity(
-            doc,
-            entity.id,
-            &entity.kind,
-            layer.color,
-            layer.lineweight_mm as f32,
-            layer.linetype,
-            seg_count,
-            0,
-            &mut segments,
-            &mut texts,
-        );
+        match &entity.kind {
+            EntityKind::Xline2D { origin, direction } => {
+                let len = direction.x.hypot(direction.y).max(1e-12);
+                guides.push(RenderInfiniteGuide {
+                    entity_id: entity.id,
+                    origin_gpu: doc.origin.to_gpu_f32(Point3 {
+                        x: origin.x,
+                        y: origin.y,
+                        z: 0.0,
+                    }),
+                    dir_gpu: [(direction.x / len) as f32, (direction.y / len) as f32, 0.0],
+                    bidirectional: true,
+                    color: layer.color,
+                });
+            }
+            EntityKind::Ray2D { origin, direction } => {
+                let len = direction.x.hypot(direction.y).max(1e-12);
+                guides.push(RenderInfiniteGuide {
+                    entity_id: entity.id,
+                    origin_gpu: doc.origin.to_gpu_f32(Point3 {
+                        x: origin.x,
+                        y: origin.y,
+                        z: 0.0,
+                    }),
+                    dir_gpu: [(direction.x / len) as f32, (direction.y / len) as f32, 0.0],
+                    bidirectional: false,
+                    color: layer.color,
+                });
+            }
+            _ => {
+                emit_entity(
+                    doc,
+                    entity.id,
+                    &entity.kind,
+                    layer.color,
+                    layer.lineweight_mm as f32,
+                    layer.linetype,
+                    seg_count,
+                    0,
+                    &mut segments,
+                    &mut texts,
+                );
+            }
+        }
     }
 
     RenderScene {
         origin_offset_mm: doc.origin.offset_mm,
         segments,
         texts,
+        guides,
         total_entities: doc.entity_count(),
         visible_entities,
     }
@@ -739,6 +785,7 @@ fn emit_entity(
                 }
             }
         }
+        EntityKind::Xline2D { .. } | EntityKind::Ray2D { .. } => {}
     }
 }
 

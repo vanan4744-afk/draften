@@ -235,6 +235,16 @@ pub enum EntityKind {
         #[serde(default)]
         rotation_rad: f64,
     },
+    /// Infinite bidirectional construction line (non-printing & non-extrude).
+    Xline2D {
+        origin: Point2,
+        direction: Point2,
+    },
+    /// Semi-infinite construction ray from `origin` along `direction` (non-printing & non-extrude).
+    Ray2D {
+        origin: Point2,
+        direction: Point2,
+    },
 }
 
 fn default_unit_scale() -> f64 {
@@ -242,6 +252,10 @@ fn default_unit_scale() -> f64 {
 }
 
 impl EntityKind {
+    pub fn is_construction(&self) -> bool {
+        matches!(self, Self::Xline2D { .. } | Self::Ray2D { .. })
+    }
+
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::Line2D { .. } => "line_2d",
@@ -258,6 +272,8 @@ impl EntityKind {
             Self::Leader2D { .. } => "leader_2d",
             Self::Hatch2D { .. } => "hatch_2d",
             Self::BlockRef { .. } => "block_ref",
+            Self::Xline2D { .. } => "xline_2d",
+            Self::Ray2D { .. } => "ray_2d",
         }
     }
 
@@ -468,12 +484,25 @@ impl EntityKind {
                 }
                 Ok(())
             }
+            Self::Xline2D { origin, direction } | Self::Ray2D { origin, direction } => {
+                if !origin.is_finite() || !direction.is_finite() {
+                    return Err(GeometryError::NonFiniteCoordinate);
+                }
+                let len = direction.x.hypot(direction.y);
+                if is_zero_linear(len) {
+                    return Err(GeometryError::DegenerateLine);
+                }
+                Ok(())
+            }
         }
     }
 
     pub fn bounding_box_2d(&self) -> BBox2 {
         match self {
             Self::Line2D { start, end } => BBox2::from_points(*start, *end),
+            Self::Xline2D { origin, .. } | Self::Ray2D { origin, .. } => {
+                BBox2::from_points(*origin, *origin)
+            }
             Self::Circle2D { center, radius_mm }
             | Self::Arc2D {
                 center, radius_mm, ..
@@ -712,6 +741,14 @@ impl EntityKind {
                 scale: *scale,
                 rotation_rad: *rotation_rad,
             },
+            Self::Xline2D { origin, direction } => Self::Xline2D {
+                origin: dc_math::translate_point(*origin, dx_mm, dy_mm),
+                direction: *direction,
+            },
+            Self::Ray2D { origin, direction } => Self::Ray2D {
+                origin: dc_math::translate_point(*origin, dx_mm, dy_mm),
+                direction: *direction,
+            },
         };
         next.validate()?;
         Ok(next)
@@ -726,6 +763,14 @@ impl EntityKind {
             Self::Line2D { start, end } => Self::Line2D {
                 start: dc_math::rotate_point(*start, pivot, angle_rad),
                 end: dc_math::rotate_point(*end, pivot, angle_rad),
+            },
+            Self::Xline2D { origin, direction } => Self::Xline2D {
+                origin: dc_math::rotate_point(*origin, pivot, angle_rad),
+                direction: dc_math::rotate_point(*direction, Point2::ORIGIN, angle_rad),
+            },
+            Self::Ray2D { origin, direction } => Self::Ray2D {
+                origin: dc_math::rotate_point(*origin, pivot, angle_rad),
+                direction: dc_math::rotate_point(*direction, Point2::ORIGIN, angle_rad),
             },
             Self::Circle2D { center, radius_mm } => Self::Circle2D {
                 center: dc_math::rotate_point(*center, pivot, angle_rad),
@@ -1023,6 +1068,14 @@ impl EntityKind {
                 scale: *scale * factor,
                 rotation_rad: *rotation_rad,
             },
+            Self::Xline2D { origin, direction } => Self::Xline2D {
+                origin: dc_math::scale_point(*origin, pivot, factor),
+                direction: *direction,
+            },
+            Self::Ray2D { origin, direction } => Self::Ray2D {
+                origin: dc_math::scale_point(*origin, pivot, factor),
+                direction: *direction,
+            },
         };
         next.validate()?;
         Ok(next)
@@ -1043,6 +1096,34 @@ impl EntityKind {
                 start: mirror_pt(*start)?,
                 end: mirror_pt(*end)?,
             },
+            Self::Xline2D { origin, direction } => {
+                let mo = mirror_pt(*origin)?;
+                let mt = mirror_pt(Point2 {
+                    x: origin.x + direction.x,
+                    y: origin.y + direction.y,
+                })?;
+                Self::Xline2D {
+                    origin: mo,
+                    direction: Point2 {
+                        x: mt.x - mo.x,
+                        y: mt.y - mo.y,
+                    },
+                }
+            }
+            Self::Ray2D { origin, direction } => {
+                let mo = mirror_pt(*origin)?;
+                let mt = mirror_pt(Point2 {
+                    x: origin.x + direction.x,
+                    y: origin.y + direction.y,
+                })?;
+                Self::Ray2D {
+                    origin: mo,
+                    direction: Point2 {
+                        x: mt.x - mo.x,
+                        y: mt.y - mo.y,
+                    },
+                }
+            }
             Self::Circle2D { center, radius_mm } => Self::Circle2D {
                 center: mirror_pt(*center)?,
                 radius_mm: *radius_mm,

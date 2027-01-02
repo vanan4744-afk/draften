@@ -1132,3 +1132,104 @@ fn occt_real_parametric_chain_boolean_fillet_chamfer() -> Result<(), Box<dyn std
     assert!(rel_err(fi_p.volume_mm3, exp_fi) < 1e-5);
     Ok(())
 }
+
+#[test]
+fn dag_suppress_and_rollback_preserve_manifold_bodies() -> Result<(), Box<dyn std::error::Error>> {
+    use dc_doc::{EdgeModifySpec, ExtrudeOp, TopoRef};
+    use dc_kernel_ffi::evaluate_dag_solids;
+
+    let kernel = AnalyticalKernel;
+    let mut dag = FeatureDag::new();
+
+    let sk_base_id = FeatureNodeId::new();
+    let pad_id = FeatureNodeId::new();
+    let sk_hole_id = FeatureNodeId::new();
+    let cut_id = FeatureNodeId::new();
+    let chamfer_id = FeatureNodeId::new();
+
+    dag.add_node(
+        sk_base_id,
+        "Base Sketch",
+        DagNodeKind::SketchFeature {
+            sketch: build_constrained_rect_sketch(50.0, 40.0)?,
+        },
+        vec![],
+    )?;
+    dag.add_node(
+        pad_id,
+        "Pad 15mm",
+        DagNodeKind::ExtrudeFeature {
+            sketch_node: sk_base_id,
+            loop_index: 0,
+            depth_mm: 15.0,
+            op: ExtrudeOp::Pad,
+            target_solid: None,
+            color: [100, 150, 210, 255],
+        },
+        vec![],
+    )?;
+    let top_ref = TopoRef::new(pad_id.0, TopoKind::Face, TopoRole::TopCap, 1);
+    dag.add_node(
+        sk_hole_id,
+        "Hole Sketch",
+        DagNodeKind::SketchFeature {
+            sketch: build_constrained_circle_sketch_on_face(top_ref, 15.0, 25.0, 20.0, 6.0)?,
+        },
+        vec![],
+    )?;
+    dag.add_node(
+        cut_id,
+        "Cut Hole",
+        DagNodeKind::ExtrudeFeature {
+            sketch_node: sk_hole_id,
+            loop_index: 0,
+            depth_mm: 20.0,
+            op: ExtrudeOp::Cut,
+            target_solid: Some(pad_id),
+            color: [100, 150, 210, 255],
+        },
+        vec![],
+    )?;
+    dag.add_node(
+        chamfer_id,
+        "Chamfer Edge",
+        DagNodeKind::EdgeModifyFeature {
+            target_solid: cut_id,
+            target_edges: vec![TopoRef::new(
+                pad_id.0,
+                TopoKind::Edge,
+                TopoRole::CornerEdge,
+                0,
+            )],
+            spec: EdgeModifySpec::Chamfer { distance_mm: 2.0 },
+            color: [100, 150, 210, 255],
+        },
+        vec![],
+    )?;
+
+    // Full stack: 50*40*15 = 30000 minus hole minus chamfer
+    let full = evaluate_dag_solids(&dag, &kernel)?;
+    assert_eq!(full.active_bodies.len(), 1);
+    let full_props = kernel.mass_properties(&full.active_bodies[0])?;
+    assert!(full_props.is_manifold);
+    assert!(full_props.volume_mm3 < 28_500.0);
+
+    // Suppress Cut Hole ONLY: Chamfer automatically passes through to uncut Pad 15mm!
+    dag.set_suppressed(cut_id, true)?;
+    let sup = evaluate_dag_solids(&dag, &kernel)?;
+    assert_eq!(sup.active_bodies.len(), 1);
+    let sup_props = kernel.mass_properties(&sup.active_bodies[0])?;
+    assert!(sup_props.is_manifold);
+    assert!(sup_props.volume_mm3 > 29_800.0 && sup_props.volume_mm3 < 30_000.0);
+
+    // Unsuppress Cut Hole, then Rollback Bar to index 2 (only Base Sketch + Pad 15mm active!)
+    dag.set_suppressed(cut_id, false)?;
+    dag.set_rollback(Some(2));
+    let rb = evaluate_dag_solids(&dag, &kernel)?;
+    assert_eq!(rb.active_bodies.len(), 1);
+    let rb_props = kernel.mass_properties(&rb.active_bodies[0])?;
+    assert!(rb_props.is_manifold);
+    assert!(rel_err(rb_props.volume_mm3, 30_000.0) < 1e-9);
+
+    Ok(())
+}

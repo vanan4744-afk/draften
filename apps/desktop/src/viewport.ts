@@ -1,3 +1,4 @@
+import { draftenApi } from './api';
 import type {
   DisplayUnit,
   LayoutMode,
@@ -5,13 +6,43 @@ import type {
   PaperLayout,
   PaperSize,
   ProjectionAngle,
+  RenderInfiniteGuide,
   RenderScene,
   SnapCandidate,
+  SnapKind,
   ThemeTokens,
   ToolId,
   ViewPreset,
 } from './types';
-import { formatMm } from './types';
+import { UNIT_MM_FACTOR, formatMm } from './types';
+
+export interface DynamicHudState {
+  visible: boolean;
+  screenX: number;
+  screenY: number;
+  isRadial: boolean;
+  primaryLabel: string;
+  primaryDisplayVal: string;
+  angleDegVal: string;
+  anchorWorld: { x: number; y: number } | null;
+  cursorWorld: { x: number; y: number };
+}
+
+export interface TrackingGuideInfo {
+  kind: 'ortho' | 'polar' | 'align_h' | 'align_v';
+  origin: { x: number; y: number };
+  angleDeg: number;
+  label: string;
+}
+
+export interface MeasureReadout {
+  p1: { x: number; y: number };
+  p2: { x: number; y: number };
+  distanceMm: number;
+  dxMm: number;
+  dyMm: number;
+  angleDeg: number;
+}
 
 export interface ViewportCallbacks {
   onCommitLine: (x1: number, y1: number, x2: number, y2: number) => void;
@@ -21,6 +52,10 @@ export interface ViewportCallbacks {
   onClickEntity: (entityId: string | null) => void;
   onCursorMove: (wx: number, wy: number, wz: number, snapLabel?: string) => void;
   onViewChange: (preset: ViewPreset) => void;
+  onSelectionChange?: (ids: string[], mode: 'single' | 'window' | 'crossing') => void;
+  onDynamicHudUpdate?: (hud: DynamicHudState | null) => void;
+  onMeasureComplete?: (m: MeasureReadout) => void;
+  onMatchPropClick?: (entityId: string | null) => void;
 }
 
 interface Vec3 {
@@ -34,6 +69,9 @@ interface Basis {
   up: Vec3;
   forward: Vec3;
 }
+
+export const MIN_VIEWPORT_ZOOM = 0.001;
+export const MAX_VIEWPORT_ZOOM = 10000;
 
 /** Z-up camera bases matching Rust `dc_render::ViewPreset::basis`. */
 function getBasis(preset: ViewPreset): Basis {
@@ -78,7 +116,20 @@ interface FaceHitRegion {
   points: Array<[number, number]>;
 }
 
-const DRAW_TOOLS = new Set<ToolId>(['line', 'polyline', 'circle', 'arc', 'ellipse', 'polygon', 'spline']);
+const DRAW_TOOLS = new Set<ToolId>([
+  'line',
+  'polyline',
+  'rect',
+  'circle',
+  'arc',
+  'ellipse',
+  'polygon',
+  'spline',
+  'xline',
+  'ray',
+  'measure',
+]);
+
 const MODIFY_TOOLS = new Set<ToolId>([
   'move',
   'copy',
@@ -92,11 +143,22 @@ const MODIFY_TOOLS = new Set<ToolId>([
   'chamfer',
 ]);
 
+const SNAP_SHORT_LABELS: Record<SnapKind, string> = {
+  endpoint: 'END',
+  midpoint: 'MID',
+  center: 'CEN',
+  quadrant: 'QUAD',
+  intersection: 'INT',
+  perpendicular: 'PERP',
+  tangent: 'TAN',
+  nearest: 'NEAR',
+};
+
 /**
- * Interactive high-DPI Drafting Viewport rendering exact origin-relative `f32`
- * vertex segments emitted by Rust `dc-render`, complete with isometric/ortho grid,
- * OSNAP markers, Ortho/Polar guides, clickable ViewCube (`TOP`/`FRONT`/`RIGHT`),
- * live Z-up coordinate triad, layer colors/linetypes, annotations, and ISO/SNI Paper Layout.
+ * High-precision Drafting Viewport (`0.001x`–`10,000x` zoom-to-cursor, C0 continuous
+ * cross-fade adaptive grid, smart snap glyphs + infinite alignment tracking guides,
+ * XLine/Ray non-printing construction guides, Dynamic Input HUD hook, and 2-way
+ * Window/Crossing box selection).
  */
 export class DraftingViewport {
   private readonly canvas: HTMLCanvasElement;
@@ -108,13 +170,18 @@ export class DraftingViewport {
   private displayUnit: DisplayUnit = 'mm';
   private viewPreset: ViewPreset = 'iso';
   private showGrid = true;
-  private snapEnabled = true;
+  private snapEnabled = false;
   private osnapEnabled = true;
   private orthoEnabled = false;
   private polarEnabled = true;
+  private dynEnabled = true;
+  private fullCrosshair = false;
+  private smoothZoomDamping = true;
   private readonly snapStepMm = 10;
   private tool: ToolId = 'select';
   private selectedEntityId: string | null = null;
+  private selectedEntityIds = new Set<string>();
+  private hoveredEntityId: string | null = null;
   private secondaryEntityId: string | null = null;
   private previewActive = false;
   private layoutMode: LayoutMode = 'model';
@@ -134,6 +201,10 @@ export class DraftingViewport {
 
   // Camera state (in pixels per mm & screen pan offset)
   private zoom = 2.6;
+  private targetZoom = 2.6;
+  private zoomAnchorSx = 400;
+  private zoomAnchorSy = 250;
+  private zoomAnimRaf: number | null = null;
   private panX = 0;
   private panY = 0;
 
@@ -141,11 +212,16 @@ export class DraftingViewport {
   private width = 800;
   private height = 500;
   private dpr = 1;
-  private pointerDown = false;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
+  private lastPointerX = 400;
+  private lastPointerY = 250;
+  private pointerInside = false;
   private isPanning = false;
+  private boxSelectStart: { sx: number; sy: number } | null = null;
+  private boxSelectCurrent: { sx: number; sy: number } | null = null;
   private anchorWorld: { x: number; y: number } | null = null;
+  private acquiredSnapPt: { x: number; y: number } | null = null;
+  private activeTracking: TrackingGuideInfo | null = null;
+  private lastMeasure: MeasureReadout | null = null;
   private multiPoints: Array<{ x: number; y: number }> = [];
   private arcRadiusPt: { x: number; y: number } | null = null;
   private hoverWorld: { x: number; y: number } = { x: 0, y: 0 };
@@ -178,6 +254,10 @@ export class DraftingViewport {
 
   public destroy(): void {
     this.resizeObserver.disconnect();
+    if (this.zoomAnimRaf !== null) {
+      cancelAnimationFrame(this.zoomAnimRaf);
+      this.zoomAnimRaf = null;
+    }
   }
 
   public setScene(scene: RenderScene): void {
@@ -192,6 +272,66 @@ export class DraftingViewport {
 
   public setDisplayUnit(unit: DisplayUnit): void {
     this.displayUnit = unit;
+    this.emitDynamicHud();
+    this.scheduleRender();
+  }
+
+  public setFullCrosshair(enabled: boolean): void {
+    this.fullCrosshair = enabled;
+    this.updateCursorStyle();
+    this.scheduleRender();
+  }
+
+  public setDynEnabled(enabled: boolean): void {
+    this.dynEnabled = enabled;
+    this.emitDynamicHud();
+    this.scheduleRender();
+  }
+
+  public isDynEnabled(): boolean {
+    return this.dynEnabled;
+  }
+
+  public setSmoothDamping(enabled: boolean): void {
+    this.smoothZoomDamping = enabled;
+  }
+
+  public getZoom(): number {
+    return this.zoom;
+  }
+
+  public setZoom(newZoom: number, sx?: number, sy?: number): void {
+    const clamped = Math.max(MIN_VIEWPORT_ZOOM, Math.min(MAX_VIEWPORT_ZOOM, newZoom));
+    const ax = sx ?? this.width * 0.5;
+    const ay = sy ?? this.height * 0.52;
+    this.applyZoomAroundScreen(clamped, ax, ay);
+    this.targetZoom = this.zoom;
+    this.scheduleRender();
+  }
+
+  public getActiveTracking(): TrackingGuideInfo | null {
+    return this.activeTracking;
+  }
+
+  public getSelectedEntities(): string[] {
+    return Array.from(this.selectedEntityIds);
+  }
+
+  public setSelectedEntities(ids: string[]): void {
+    this.selectedEntityIds = new Set(ids);
+    this.selectedEntityId = ids[0] ?? null;
+    this.scheduleRender();
+  }
+
+  public cancelActiveOperation(): void {
+    this.anchorWorld = null;
+    this.arcRadiusPt = null;
+    this.multiPoints = [];
+    this.boxSelectStart = null;
+    this.boxSelectCurrent = null;
+    this.activeTracking = null;
+    this.lastMeasure = null;
+    this.emitDynamicHud();
     this.scheduleRender();
   }
 
@@ -200,13 +340,157 @@ export class DraftingViewport {
     this.anchorWorld = null;
     this.arcRadiusPt = null;
     this.multiPoints = [];
-    this.canvas.style.cursor = DRAW_TOOLS.has(tool)
-      ? 'crosshair'
-      : tool === 'delete'
-        ? 'not-allowed'
-        : MODIFY_TOOLS.has(tool)
-          ? 'cell'
-          : 'grab';
+    this.boxSelectStart = null;
+    this.boxSelectCurrent = null;
+    this.activeTracking = null;
+    if (tool !== 'measure') {
+      this.lastMeasure = null;
+    }
+    this.updateCursorStyle();
+    this.emitDynamicHud();
+    this.scheduleRender();
+  }
+
+  private updateCursorStyle(): void {
+    if (this.hoveredCubeFace) {
+      this.canvas.style.cursor = 'pointer';
+      return;
+    }
+    if (DRAW_TOOLS.has(this.tool) || this.fullCrosshair) {
+      this.canvas.style.cursor = 'crosshair';
+    } else if (this.tool === 'delete') {
+      this.canvas.style.cursor = 'not-allowed';
+    } else if (MODIFY_TOOLS.has(this.tool) || this.tool === 'match_prop') {
+      this.canvas.style.cursor = 'cell';
+    } else {
+      this.canvas.style.cursor = 'default';
+    }
+  }
+
+  /**
+   * Commit geometry directly from Dynamic Input (`Length/Radius` in current display unit + `Angle` in degrees).
+   */
+  public commitDynamicPolar(primaryInDisplayUnit: number, angleDeg: number): boolean {
+    if (!DRAW_TOOLS.has(this.tool)) return false;
+    const valMm = primaryInDisplayUnit * UNIT_MM_FACTOR[this.displayUnit];
+    if (!Number.isFinite(valMm) || !Number.isFinite(angleDeg)) return false;
+    const angRad = (angleDeg * Math.PI) / 180;
+
+    // If no anchor yet, treat (primary, angle) as (X, Y) coordinates or start at (0,0) if radial
+    if (!this.anchorWorld) {
+      this.anchorWorld = { x: valMm * Math.cos(angRad), y: valMm * Math.sin(angRad) };
+      this.hoverWorld = { ...this.anchorWorld };
+      if (this.tool === 'polyline' || this.tool === 'spline') {
+        this.multiPoints.push({ ...this.anchorWorld });
+      }
+      this.emitDynamicHud();
+      this.scheduleRender();
+      return true;
+    }
+
+    const a = this.anchorWorld;
+    if (valMm <= 1e-6) return false;
+    const target = {
+      x: a.x + valMm * Math.cos(angRad),
+      y: a.y + valMm * Math.sin(angRad),
+    };
+    this.commitSecondPoint(a, target);
+    return true;
+  }
+
+  private commitSecondPoint(a: { x: number; y: number }, world: { x: number; y: number }): void {
+    const dist = Math.hypot(world.x - a.x, world.y - a.y);
+    if (this.tool === 'polyline' || this.tool === 'spline') {
+      if (dist > 1e-4) {
+        this.multiPoints.push(world);
+        this.anchorWorld = world;
+        this.hoverWorld = world;
+      }
+      this.emitDynamicHud();
+      this.scheduleRender();
+      return;
+    }
+
+    if (this.tool === 'line') {
+      if (dist > 1e-4) {
+        this.callbacks.onCommitLine(a.x, a.y, world.x, world.y);
+      }
+    } else if (this.tool === 'rect') {
+      const dx = Math.abs(world.x - a.x);
+      const dy = Math.abs(world.y - a.y);
+      if (dx > 1e-4 && dy > 1e-4) {
+        const pts = [
+          { x: a.x, y: a.y },
+          { x: world.x, y: a.y },
+          { x: world.x, y: world.y },
+          { x: a.x, y: world.y },
+        ];
+        this.callbacks.onCommitEntity(
+          { type: 'polyline2_d', points: pts, closed: true },
+          `Persegi ${dx.toFixed(1)}×${dy.toFixed(1)}`,
+        );
+      }
+    } else if (this.tool === 'circle') {
+      if (dist > 1e-4) {
+        this.callbacks.onCommitCircle(a.x, a.y, dist);
+      }
+    } else if (this.tool === 'ellipse') {
+      const rx = Math.abs(world.x - a.x);
+      const ry = Math.abs(world.y - a.y);
+      if (rx > 1e-4 && ry > 1e-4) {
+        this.callbacks.onCommitEntity(
+          { type: 'ellipse2_d', center: a, rx_mm: rx, ry_mm: ry, rotation_rad: 0 },
+          `Ellipse ${rx.toFixed(1)}×${ry.toFixed(1)}`,
+        );
+      }
+    } else if (this.tool === 'polygon') {
+      if (dist > 1e-4) {
+        this.callbacks.onCommitEntity(
+          { type: 'polygon2_d', center: a, radius_mm: dist, sides: 6, rotation_rad: 0 },
+          `Polygon (6) R=${dist.toFixed(1)}`,
+        );
+      }
+    } else if (this.tool === 'xline') {
+      if (dist > 1e-4) {
+        this.callbacks.onCommitEntity(
+          {
+            type: 'xline2_d',
+            origin: a,
+            direction: { x: (world.x - a.x) / dist, y: (world.y - a.y) / dist },
+          },
+          'XLine (Konstruksi)',
+        );
+      }
+    } else if (this.tool === 'ray') {
+      if (dist > 1e-4) {
+        this.callbacks.onCommitEntity(
+          {
+            type: 'ray2_d',
+            origin: a,
+            direction: { x: (world.x - a.x) / dist, y: (world.y - a.y) / dist },
+          },
+          'Ray (Konstruksi)',
+        );
+      }
+    } else if (this.tool === 'measure') {
+      const dxMm = world.x - a.x;
+      const dyMm = world.y - a.y;
+      const angleDeg = (Math.atan2(dyMm, dxMm) * 180) / Math.PI;
+      const m: MeasureReadout = {
+        p1: a,
+        p2: world,
+        distanceMm: dist,
+        dxMm,
+        dyMm,
+        angleDeg,
+      };
+      this.lastMeasure = m;
+      this.callbacks.onMeasureComplete?.(m);
+    }
+
+    this.anchorWorld = null;
+    this.activeTracking = null;
+    this.emitDynamicHud();
     this.scheduleRender();
   }
 
@@ -219,6 +503,7 @@ export class DraftingViewport {
         { type: 'polyline2_d', points: pts, closed: false },
         `Polyline (${pts.length} pts)`,
       );
+      this.emitDynamicHud();
       this.scheduleRender();
     } else if (this.tool === 'spline' && this.multiPoints.length >= 2) {
       const pts = this.multiPoints.slice();
@@ -228,13 +513,17 @@ export class DraftingViewport {
         { type: 'spline2_d', control_points: pts, closed: false },
         `Spline (${pts.length} pts)`,
       );
+      this.emitDynamicHud();
       this.scheduleRender();
     }
   }
 
   public setOsnapEnabled(enabled: boolean): void {
     this.osnapEnabled = enabled;
-    if (!enabled) this.activeSnap = null;
+    if (!enabled) {
+      this.activeSnap = null;
+      this.acquiredSnapPt = null;
+    }
     this.scheduleRender();
   }
 
@@ -285,6 +574,10 @@ export class DraftingViewport {
     this.scheduleRender();
   }
 
+  public isShowGrid(): boolean {
+    return this.showGrid;
+  }
+
   public setSnapEnabled(snap: boolean): void {
     this.snapEnabled = snap;
     this.scheduleRender();
@@ -292,6 +585,8 @@ export class DraftingViewport {
 
   public setSelectedEntity(id: string | null): void {
     this.selectedEntityId = id;
+    this.selectedEntityIds.clear();
+    if (id) this.selectedEntityIds.add(id);
     this.scheduleRender();
   }
 
@@ -304,6 +599,7 @@ export class DraftingViewport {
     this.panX = 0;
     this.panY = 20;
     this.zoom = 2.6;
+    this.targetZoom = 2.6;
     this.scheduleRender();
   }
 
@@ -326,6 +622,35 @@ export class DraftingViewport {
     });
   }
 
+  private applyZoomAroundScreen(nextZoom: number, sx: number, sy: number): void {
+    const clamped = Math.max(MIN_VIEWPORT_ZOOM, Math.min(MAX_VIEWPORT_ZOOM, nextZoom));
+    const mx = sx - this.width * 0.5 - this.panX;
+    const my = sy - this.height * 0.52 - this.panY;
+    const prevZoom = this.zoom;
+    this.zoom = clamped;
+    const ratio = this.zoom / prevZoom;
+    this.panX -= mx * (ratio - 1);
+    this.panY -= my * (ratio - 1);
+  }
+
+  private startZoomDampingLoop(): void {
+    if (this.zoomAnimRaf !== null) return;
+    const tick = () => {
+      const ratio = this.targetZoom / Math.max(1e-9, this.zoom);
+      if (Math.abs(ratio - 1) < 0.002) {
+        this.applyZoomAroundScreen(this.targetZoom, this.zoomAnchorSx, this.zoomAnchorSy);
+        this.zoomAnimRaf = null;
+        this.render();
+        return;
+      }
+      const stepZoom = this.zoom * Math.pow(ratio, 0.42);
+      this.applyZoomAroundScreen(stepZoom, this.zoomAnchorSx, this.zoomAnchorSy);
+      this.render();
+      this.zoomAnimRaf = requestAnimationFrame(tick);
+    };
+    this.zoomAnimRaf = requestAnimationFrame(tick);
+  }
+
   private project(wx: number, wy: number, wz: number): [number, number] {
     const b = getBasis(this.viewPreset);
     const p: Vec3 = { x: wx, y: wy, z: wz };
@@ -335,15 +660,15 @@ export class DraftingViewport {
   }
 
   /** Intersect screen ray with working plane (Z=0 for iso/top, Y=0 for front, X=0 for right). */
-  private unprojectToPlane(sx: number, sy: number): { x: number; y: number } {
+  private unprojectToPlane(sx: number, sy: number, allowGridSnap = true): { x: number; y: number } {
     const b = getBasis(this.viewPreset);
-    const u = (sx - (this.width * 0.5 + this.panX)) / this.zoom;
-    const v = -(sy - (this.height * 0.52 + this.panY)) / this.zoom;
+    const safeZoom = Math.max(MIN_VIEWPORT_ZOOM * 0.5, this.zoom);
+    const u = (sx - (this.width * 0.5 + this.panX)) / safeZoom;
+    const v = -(sy - (this.height * 0.52 + this.panY)) / safeZoom;
 
     let x = 0;
     let y = 0;
     if (this.viewPreset === 'iso') {
-      // Solve u = r.x*x + r.y*y, v = u.x*x + u.y*y for Z=0 plane
       const det = b.right.x * b.up.y - b.right.y * b.up.x;
       if (Math.abs(det) > 1e-9) {
         x = (u * b.up.y - b.right.y * v) / det;
@@ -354,9 +679,11 @@ export class DraftingViewport {
       y = v;
     }
 
-    if (this.snapEnabled) {
-      x = Math.round(x / this.snapStepMm) * this.snapStepMm;
-      y = Math.round(y / this.snapStepMm) * this.snapStepMm;
+    if (allowGridSnap && this.snapEnabled) {
+      const { fineStep } = this.computeCrossFadeGridLevels();
+      const step = Math.max(1e-4, fineStep > 0 ? fineStep : this.snapStepMm);
+      x = Math.round(x / step) * step;
+      y = Math.round(y / step) * step;
     }
     return { x, y };
   }
@@ -374,26 +701,58 @@ export class DraftingViewport {
     ctx.fillStyle = this.tokens.canvas;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // 2. Crisp isometric or orthographic grid
+    // 2. C0-continuous cross-fade adaptive grid (0.001x - 10,000x)
     if (this.showGrid) {
-      this.drawGrid(ctx);
+      this.drawCrossFadeGrid(ctx);
     }
 
     // 3. Subtle origin axes on the drafting plane
     this.drawPlaneAxes(ctx);
 
-    // 4. Rust-extracted origin-relative geometry (`RenderScene`)
+    // 4. Infinite non-printing construction guides (XLine / Ray)
+    this.drawConstructionGuides(ctx);
+
+    // 5. Rust-extracted origin-relative geometry (`RenderScene`)
     this.drawSceneGeometry(ctx, false);
     this.drawSceneTexts(ctx, false);
 
-    // 5. Rubber-band live preview while drawing
+    // 6. Smart alignment tracking dashed guides + rubber-band preview + measure readout
+    this.drawTrackingGuides(ctx);
     this.drawActivePreview(ctx);
+    this.drawMeasureOverlay(ctx);
 
-    // 6. Top-right clickable ViewCube
+    // 7. Two-way Window (blue solid) / Crossing (green dashed) selection box
+    this.drawBoxSelection(ctx);
+
+    // 8. Full-canvas CAD crosshair (in 2D drafting profiles)
+    if (this.fullCrosshair && this.pointerInside && !this.hoveredCubeFace) {
+      this.drawFullCrosshair(ctx);
+    }
+
+    // 9. Top-right clickable ViewCube
     this.drawViewCube(ctx);
 
-    // 7. Bottom-left Z-up Coordinate Triad
+    // 10. Bottom-left Z-up Coordinate Triad
     this.drawTriad(ctx);
+  }
+
+  private drawFullCrosshair(ctx: CanvasRenderingContext2D): void {
+    const dark = this.isDark(this.tokens.canvas);
+    const sx = this.snapCrisp(this.lastPointerX);
+    const sy = this.snapCrisp(this.lastPointerY);
+    ctx.save();
+    ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.34)' : 'rgba(30, 41, 59, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, sy);
+    ctx.lineTo(this.width, sy);
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, this.height);
+    ctx.stroke();
+    // Pickbox at center
+    ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.65)' : 'rgba(30, 41, 59, 0.55)';
+    ctx.strokeRect(sx - 4, sy - 4, 8, 8);
+    ctx.restore();
   }
 
   private drawPaperLayout(ctx: CanvasRenderingContext2D): void {
@@ -415,7 +774,6 @@ export class DraftingViewport {
     const oy = padTop + (this.height - padTop - padBottom - sh) * 0.5;
 
     ctx.save();
-    // Crisp paper drop shadow + pure white ISO 216 sheet
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.fillRect(ox + 5, oy + 6, sw, sh);
     ctx.fillStyle = '#FFFFFF';
@@ -437,7 +795,6 @@ export class DraftingViewport {
       ctx.strokeRect(bx, by, bw, bh);
     }
 
-    // Clip model geometry cleanly inside the sheet border scaled at 1 : scale_denom
     ctx.save();
     ctx.beginPath();
     ctx.rect(bx + 1, by + 1, bw - 2, bh - 2);
@@ -449,6 +806,7 @@ export class DraftingViewport {
     const vpCy = by + bh * 0.48;
     const center = this.paperLayout.viewport_center_mm;
 
+    // Note: scene.guides (Xline2D / Ray2D) are intentionally NOT drawn in Paper Layout (non-printing).
     if (this.scene) {
       const toPaper = (gx: number, gy: number): [number, number] => [
         vpCx + (gx - center.x) * paperZoom,
@@ -482,7 +840,6 @@ export class DraftingViewport {
     }
     ctx.restore();
 
-    // ISO/SNI Title Block (Etiket Gambar) bottom-right
     if (this.paperLayout.show_title_block) {
       const tw = Math.min(bw * 0.56, 175 * fitScale);
       const th = Math.min(bh * 0.24, 42 * fitScale);
@@ -529,7 +886,6 @@ export class DraftingViewport {
       ctx.fillText(`Rev ${this.paperLayout.revision}`, c2 + 5, (r2 + ty + th) * 0.5);
     }
 
-    // Small paper readout badge top-left (auto-sized above sheet)
     const badgeText = `KERTAS ${this.paperSize} (${sheetW}×${sheetH}) • 1:${this.paperLayout.scale_denom}`;
     ctx.font = '600 10.5px ui-monospace, SFMono-Regular, monospace';
     const badgeW = ctx.measureText(badgeText).width + 18;
@@ -570,41 +926,41 @@ export class DraftingViewport {
     return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a / 255})`;
   }
 
-  private chooseAdaptiveGridStep(): { minorStep: number; majorEvery: number } {
-    // Target ~18–45 CSS px between minor lines so grid stays clean at every zoom.
-    const targetMinorMm = 26 / Math.max(1e-4, this.zoom);
-    const exp = Math.floor(Math.log10(targetMinorMm));
-    const base = Math.pow(10, exp);
-    const frac = targetMinorMm / base;
-    let minorStep = base;
-    let majorEvery = 5;
-    if (frac <= 1.4) {
-      minorStep = base;
-      majorEvery = 5;
-    } else if (frac <= 3.0) {
-      minorStep = 2 * base;
-      majorEvery = 5;
-    } else if (frac <= 7.0) {
-      minorStep = 5 * base;
-      majorEvery = 10;
-    } else {
-      minorStep = 10 * base;
-      majorEvery = 5;
-    }
-    return { minorStep, majorEvery };
+  /**
+   * Continuous power-of-10 decade ladder (`fineStep`, `majorStep = 10*fineStep`, `superStep = 100*fineStep`)
+   * with continuous blend factor `fade = 1 - frac` in `[0, 1]` so sub-grids cross-fade with zero flicker.
+   */
+  private computeCrossFadeGridLevels(): {
+    fineStep: number;
+    majorStep: number;
+    superStep: number;
+    subFade: number;
+  } {
+    const safeZoom = Math.max(MIN_VIEWPORT_ZOOM * 0.5, this.zoom);
+    // At frac=0 -> fineStep is 110px wide; as zoom shrinks 10x, frac->1 -> fineStep shrinks to 11px with alpha->0
+    const logVal = Math.log10(110 / safeZoom);
+    const k = Math.floor(logVal);
+    const frac = logVal - k;
+    const fineStep = Math.pow(10, k);
+    return {
+      fineStep,
+      majorStep: fineStep * 10,
+      superStep: fineStep * 100,
+      subFade: Math.max(0, Math.min(1, 1 - frac)),
+    };
   }
 
-  private getVisiblePlaneBounds(minorStep: number): {
+  private getVisiblePlaneBounds(step: number): {
     minX: number;
     maxX: number;
     minY: number;
     maxY: number;
   } {
     const corners = [
-      this.unprojectPlane(0, 0),
-      this.unprojectPlane(this.width, 0),
-      this.unprojectPlane(0, this.height),
-      this.unprojectPlane(this.width, this.height),
+      this.unprojectToPlane(0, 0, false),
+      this.unprojectToPlane(this.width, 0, false),
+      this.unprojectToPlane(0, this.height, false),
+      this.unprojectToPlane(this.width, this.height, false),
     ];
     let minX = Infinity;
     let maxX = -Infinity;
@@ -621,80 +977,63 @@ export class DraftingViewport {
     if (!Number.isFinite(minX)) {
       return { minX: -200, maxX: 200, minY: -200, maxY: 200 };
     }
-    // Clamp span in extreme iso grazing angles while keeping wide coverage
-    const maxCells = 80;
-    const halfSpan = minorStep * maxCells;
+    const maxCells = 140;
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const halfSpan = step * maxCells;
     return {
-      minX: Math.max(minX - minorStep, -halfSpan),
-      maxX: Math.min(maxX + minorStep, halfSpan),
-      minY: Math.max(minY - minorStep, -halfSpan),
-      maxY: Math.min(maxY + minorStep, halfSpan),
+      minX: Math.max(minX - step, cx - halfSpan),
+      maxX: Math.min(maxX + step, cx + halfSpan),
+      minY: Math.max(minY - step, cy - halfSpan),
+      maxY: Math.min(maxY + step, cy + halfSpan),
     };
-  }
-
-  private unprojectPlane(sx: number, sy: number): { x: number; y: number } {
-    const u = (sx - (this.width * 0.5 + this.panX)) / Math.max(1e-4, this.zoom);
-    const v = -(sy - (this.height * 0.5 + this.panY)) / Math.max(1e-4, this.zoom);
-    const b = getBasis(this.viewPreset);
-    if (this.viewPreset === 'iso') {
-      const det = b.right.x * b.up.y - b.right.y * b.up.x;
-      if (Math.abs(det) > 1e-8) {
-        return {
-          x: (u * b.up.y - b.right.y * v) / det,
-          y: (b.right.x * v - u * b.up.x) / det,
-        };
-      }
-    }
-    return { x: u, y: v };
   }
 
   private snapCrisp(v: number): number {
     return Math.round(v) + 0.5;
   }
 
-  private drawGrid(ctx: CanvasRenderingContext2D): void {
-    const { minorStep, majorEvery } = this.chooseAdaptiveGridStep();
-    const majorStep = minorStep * majorEvery;
+  private drawCrossFadeGrid(ctx: CanvasRenderingContext2D): void {
+    const { fineStep, majorStep, subFade } = this.computeCrossFadeGridLevels();
     const isIso = this.viewPreset === 'iso';
+    const ortho = !isIso;
+    const dark = this.isDark(this.tokens.canvas);
 
-    // In iso mode, keep a balanced square drafting grid centered around the visible area
-    // with smooth radial edge fade so lines dissolve elegantly into the canvas.
     let minX: number;
     let maxX: number;
     let minY: number;
     let maxY: number;
     if (isIso) {
+      const center = this.unprojectToPlane(this.width * 0.5, this.height * 0.52, false);
       const isoExtent = majorStep * 6;
-      minX = -isoExtent;
-      maxX = isoExtent;
-      minY = -isoExtent;
-      maxY = isoExtent;
+      minX = Math.floor((center.x - isoExtent) / fineStep) * fineStep;
+      maxX = Math.ceil((center.x + isoExtent) / fineStep) * fineStep;
+      minY = Math.floor((center.y - isoExtent) / fineStep) * fineStep;
+      maxY = Math.ceil((center.y + isoExtent) / fineStep) * fineStep;
     } else {
-      const bounds = this.getVisiblePlaneBounds(minorStep);
-      minX = Math.floor(bounds.minX / minorStep) * minorStep;
-      maxX = Math.ceil(bounds.maxX / minorStep) * minorStep;
-      minY = Math.floor(bounds.minY / minorStep) * minorStep;
-      maxY = Math.ceil(bounds.maxY / minorStep) * minorStep;
+      const bounds = this.getVisiblePlaneBounds(fineStep);
+      minX = Math.floor(bounds.minX / fineStep) * fineStep;
+      maxX = Math.ceil(bounds.maxX / fineStep) * fineStep;
+      minY = Math.floor(bounds.minY / fineStep) * fineStep;
+      maxY = Math.ceil(bounds.maxY / fineStep) * fineStep;
     }
 
-    const dark = this.isDark(this.tokens.canvas);
-    const ortho = !isIso;
-
     ctx.save();
-    const drawPass = (isMajor: boolean) => {
+    const drawTier = (step: number, skipMultiple: number, color: string, alpha: number, lw: number) => {
+      if (alpha <= 0.015) return;
       ctx.beginPath();
-      ctx.strokeStyle = isMajor ? this.tokens.gridMajor : this.tokens.gridMinor;
-      ctx.globalAlpha = isMajor ? (dark ? 0.92 : 0.95) : dark ? 0.72 : 0.85;
-      ctx.lineWidth = isMajor ? 1 : 0.75;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = lw;
 
-      const step = isMajor ? majorStep : minorStep;
       const startX = Math.floor(minX / step) * step;
       const startY = Math.floor(minY / step) * step;
+      let guard = 0;
 
-      for (let x = startX; x <= maxX + step * 0.1; x += step) {
-        const idx = Math.round(x / minorStep);
-        if (idx === 0) continue; // Origin axis drawn by drawPlaneAxes
-        if (!isMajor && idx % majorEvery === 0) continue;
+      for (let x = startX; x <= maxX + step * 0.1 && guard < 400; x += step, guard++) {
+        const idx = Math.round(x / step);
+        if (idx === 0) continue;
+        if (skipMultiple > 0 && idx % skipMultiple === 0) continue;
         const [sx1, sy1] = this.project(x, minY, 0);
         const [sx2, sy2] = this.project(x, maxY, 0);
         if (ortho) {
@@ -707,10 +1046,11 @@ export class DraftingViewport {
         }
       }
 
-      for (let y = startY; y <= maxY + step * 0.1; y += step) {
-        const idy = Math.round(y / minorStep);
-        if (idy === 0) continue; // Origin axis drawn by drawPlaneAxes
-        if (!isMajor && idy % majorEvery === 0) continue;
+      guard = 0;
+      for (let y = startY; y <= maxY + step * 0.1 && guard < 400; y += step, guard++) {
+        const idy = Math.round(y / step);
+        if (idy === 0) continue;
+        if (skipMultiple > 0 && idy % skipMultiple === 0) continue;
         const [sx1, sy1] = this.project(minX, y, 0);
         const [sx2, sy2] = this.project(maxX, y, 0);
         if (ortho) {
@@ -725,16 +1065,23 @@ export class DraftingViewport {
       ctx.stroke();
     };
 
-    // Draw minor first, then crisp major hierarchy on top
-    drawPass(false);
-    drawPass(true);
+    const baseMinorAlpha = dark ? 0.56 : 0.72;
+    const baseMajorAlpha = dark ? 0.88 : 0.94;
+    // Sub-grid smoothly fades with smoothstep(subFade)
+    const smoothSub = subFade * subFade * (3 - 2 * subFade);
+    drawTier(fineStep, 10, this.tokens.gridMinor, baseMinorAlpha * smoothSub, 0.7);
+    // Intermediate decade smoothly morphs from minor intensity toward major intensity
+    const midAlpha = baseMinorAlpha + (baseMajorAlpha - baseMinorAlpha) * (1 - smoothSub * 0.45);
+    drawTier(majorStep, 10, this.tokens.gridMajor, midAlpha, 0.9);
+    // Super-major anchor lines remain rock-steady
+    drawTier(majorStep * 10, 0, this.tokens.gridMajor, baseMajorAlpha, 1.05);
 
-    // Smooth radial edge fade for iso / 3D drafting plane
     if (isIso) {
-      const [ox, oy] = this.project(0, 0, 0);
-      const outer = Math.max(this.width, this.height) * 0.62;
-      const inner = outer * 0.42;
-      const fade = ctx.createRadialGradient(ox, oy, inner, ox, oy, outer);
+      const cx = this.width * 0.5;
+      const cy = this.height * 0.52;
+      const outer = Math.max(this.width, this.height) * 0.64;
+      const inner = outer * 0.4;
+      const fade = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
       fade.addColorStop(0, this.hexWithAlpha(this.tokens.canvas, 0));
       fade.addColorStop(1, this.hexWithAlpha(this.tokens.canvas, 0.92));
       ctx.globalAlpha = 1;
@@ -755,11 +1102,12 @@ export class DraftingViewport {
   }
 
   private drawPlaneAxes(ctx: CanvasRenderingContext2D): void {
-    const { minorStep, majorEvery } = this.chooseAdaptiveGridStep();
+    const { majorStep } = this.computeCrossFadeGridLevels();
     const isIso = this.viewPreset === 'iso';
     const ortho = !isIso;
-    const majorStep = minorStep * majorEvery;
-    const span = isIso ? majorStep * 6 : Math.max(this.width, this.height) / Math.max(1e-4, this.zoom);
+    const span = isIso
+      ? majorStep * 8
+      : (Math.max(this.width, this.height) * 2) / Math.max(MIN_VIEWPORT_ZOOM * 0.5, this.zoom);
 
     const drawAxis = (
       x1: number,
@@ -793,7 +1141,6 @@ export class DraftingViewport {
     };
 
     ctx.save();
-    // Standard CAD RGB axes extending cleanly across origin (0,0)
     const dark = this.isDark(this.tokens.canvas);
     const axisAlpha = dark ? 0.68 : 0.62;
     drawAxis(-span, 0, 0, span, 0, 0, this.tokens.axisX, axisAlpha);
@@ -801,38 +1148,93 @@ export class DraftingViewport {
       drawAxis(0, -span, 0, 0, span, 0, this.tokens.axisY, axisAlpha);
     }
     if (this.viewPreset === 'iso' || this.viewPreset === 'front' || this.viewPreset === 'right') {
-      const zSpan = this.viewPreset === 'iso' ? majorStep * 3.5 : span;
+      const zSpan = this.viewPreset === 'iso' ? majorStep * 4 : span;
       drawAxis(0, 0, -zSpan * (isIso ? 0.25 : 1), 0, 0, zSpan, this.tokens.axisZ, axisAlpha * (isIso ? 0.9 : 1));
     }
 
-    // Crisp origin (0,0) marker
     const [ox, oy] = this.project(0, 0, 0);
-    const cx = ortho ? this.snapCrisp(ox) : ox;
-    const cy = ortho ? this.snapCrisp(oy) : oy;
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = this.tokens.canvas;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = dark ? '#CBD5E1' : '#334155';
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-    ctx.stroke();
+    if (ox >= -20 && ox <= this.width + 20 && oy >= -20 && oy <= this.height + 20) {
+      const cx = ortho ? this.snapCrisp(ox) : ox;
+      const cy = ortho ? this.snapCrisp(oy) : oy;
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = this.tokens.canvas;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = dark ? '#CBD5E1' : '#334155';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.stroke();
 
-    const label = '(0,0)';
-    ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
-    const lx = cx + 7;
-    const ly = cy + 7;
-    const lw = ctx.measureText(label).width;
-    ctx.globalAlpha = 0.82;
-    ctx.fillStyle = this.tokens.canvas;
-    ctx.fillRect(lx - 2, ly - 1, lw + 4, 12);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = dark ? 'rgba(203,213,225,0.78)' : 'rgba(51,65,85,0.78)';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(label, lx, ly);
+      const label = '(0,0)';
+      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
+      const lx = cx + 7;
+      const ly = cy + 7;
+      const lw = ctx.measureText(label).width;
+      ctx.globalAlpha = 0.82;
+      ctx.fillStyle = this.tokens.canvas;
+      ctx.fillRect(lx - 2, ly - 1, lw + 4, 12);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = dark ? 'rgba(203,213,225,0.78)' : 'rgba(51,65,85,0.78)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(label, lx, ly);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Draw infinite `Xline2D` and semi-infinite `Ray2D` construction lines clipped across the entire viewport.
+   */
+  private drawConstructionGuides(ctx: CanvasRenderingContext2D): void {
+    const guides = this.scene?.guides;
+    if (!guides || guides.length === 0) return;
+    const dark = this.isDark(this.tokens.canvas);
+    const diagSpan = Math.hypot(this.width, this.height) * 2.2;
+
+    ctx.save();
+    for (const g of guides) {
+      const isSelected = this.selectedEntityIds.has(g.entity_id) || g.entity_id === this.selectedEntityId;
+      const isHover = g.entity_id === this.hoveredEntityId;
+      const [ox, oy] = this.project(g.origin_gpu[0], g.origin_gpu[1], g.origin_gpu[2]);
+      const [tx, ty] = this.project(
+        g.origin_gpu[0] + g.dir_gpu[0],
+        g.origin_gpu[1] + g.dir_gpu[1],
+        g.origin_gpu[2] + g.dir_gpu[2],
+      );
+      const sdx = tx - ox;
+      const sdy = ty - oy;
+      const slen = Math.hypot(sdx, sdy);
+      if (slen < 1e-6) continue;
+      const ux = sdx / slen;
+      const uy = sdy / slen;
+
+      const x1 = g.bidirectional ? ox - ux * diagSpan : ox;
+      const y1 = g.bidirectional ? oy - uy * diagSpan : oy;
+      const x2 = ox + ux * diagSpan;
+      const y2 = oy + uy * diagSpan;
+
+      ctx.beginPath();
+      ctx.setLineDash([9, 4, 2, 4]);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = isSelected
+        ? this.tokens.highlight
+        : isHover
+          ? '#38BDF8'
+          : dark
+            ? 'rgba(96, 165, 250, 0.62)'
+            : 'rgba(37, 99, 235, 0.56)';
+      ctx.lineWidth = isSelected ? 2.1 : 1.15;
+      ctx.stroke();
+
+      // Small origin anchor ring for Ray/XLine
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(ox, oy, 3.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -842,8 +1244,10 @@ export class DraftingViewport {
 
     ctx.save();
     for (const seg of this.scene.segments) {
-      const isSelected = seg.entity_id === this.selectedEntityId;
+      const isSelected =
+        this.selectedEntityIds.has(seg.entity_id) || seg.entity_id === this.selectedEntityId;
       const isSecondary = seg.entity_id === this.secondaryEntityId;
+      const isHovered = seg.entity_id === this.hoveredEntityId;
       const [x1, y1] = this.project(seg.start_gpu[0], seg.start_gpu[1], seg.start_gpu[2]);
       const [x2, y2] = this.project(seg.end_gpu[0], seg.end_gpu[1], seg.end_gpu[2]);
 
@@ -857,6 +1261,9 @@ export class DraftingViewport {
       } else if (isSecondary) {
         ctx.strokeStyle = '#D97706';
         ctx.lineWidth = 2.6;
+      } else if (isHovered) {
+        ctx.strokeStyle = isCanvasDark ? '#60A5FA' : '#2563EB';
+        ctx.lineWidth = Math.max(2.0, seg.lineweight_mm * 5.2);
       } else if (this.previewActive) {
         ctx.strokeStyle = this.tokens.highlight;
         ctx.lineWidth = 1.8;
@@ -898,20 +1305,70 @@ export class DraftingViewport {
     ctx.restore();
   }
 
+  /**
+   * Draw infinite dashed alignment tracking guide (`0°/15°/30°/45°/90°` polar, ortho, or snap alignment).
+   */
+  private drawTrackingGuides(ctx: CanvasRenderingContext2D): void {
+    const tr = this.activeTracking;
+    if (!tr) return;
+    const [ox, oy] = this.project(tr.origin.x, tr.origin.y, 0);
+    const rad = (tr.angleDeg * Math.PI) / 180;
+    const [tx, ty] = this.project(tr.origin.x + Math.cos(rad) * 10, tr.origin.y + Math.sin(rad) * 10, 0);
+    const dx = tx - ox;
+    const dy = ty - oy;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const span = Math.hypot(this.width, this.height) * 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = '#16A34A';
+    ctx.globalAlpha = 0.78;
+    ctx.lineWidth = 1.15;
+    ctx.moveTo(ox - ux * span, oy - uy * span);
+    ctx.lineTo(ox + ux * span, oy + uy * span);
+    ctx.stroke();
+
+    // Small anchor cross on acquired alignment point
+    if (tr.kind === 'align_h' || tr.kind === 'align_v') {
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(ox - 4, oy);
+      ctx.lineTo(ox + 4, oy);
+      ctx.moveTo(ox, oy - 4);
+      ctx.lineTo(ox, oy + 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Distinct sharp OSNAP glyph + short label (`END`, `MID`, `CEN`, `INT`, `PERP`, `TAN`, `QUAD`).
+   */
   private drawOsnapMarker(ctx: CanvasRenderingContext2D): void {
     if (!this.osnapEnabled || !this.activeSnap) return;
-    const [sx, sy] = this.project(this.activeSnap.point.x, this.activeSnap.point.y, 0);
+    const origin = this.scene?.origin_offset_mm ?? { x: 0, y: 0, z: 0 };
+    const [sx, sy] = this.project(
+      this.activeSnap.point.x - origin.x,
+      this.activeSnap.point.y - origin.y,
+      0,
+    );
     ctx.save();
     ctx.strokeStyle = '#16A34A';
     ctx.fillStyle = '#16A34A';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.85;
 
-    const r = 6;
+    const r = 6.5;
     switch (this.activeSnap.kind) {
       case 'endpoint':
+        // Square
         ctx.strokeRect(sx - r, sy - r, r * 2, r * 2);
         break;
       case 'midpoint':
+        // Triangle
         ctx.beginPath();
         ctx.moveTo(sx, sy - r - 1);
         ctx.lineTo(sx + r + 1, sy + r);
@@ -920,11 +1377,16 @@ export class DraftingViewport {
         ctx.stroke();
         break;
       case 'center':
+        // Circle + center dot
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+        ctx.fill();
         break;
       case 'quadrant':
+        // Diamond
         ctx.beginPath();
         ctx.moveTo(sx, sy - r - 1);
         ctx.lineTo(sx + r + 1, sy);
@@ -934,11 +1396,31 @@ export class DraftingViewport {
         ctx.stroke();
         break;
       case 'intersection':
+        // Crisp X cross
         ctx.beginPath();
         ctx.moveTo(sx - r, sy - r);
         ctx.lineTo(sx + r, sy + r);
         ctx.moveTo(sx + r, sy - r);
         ctx.lineTo(sx - r, sy + r);
+        ctx.stroke();
+        break;
+      case 'perpendicular':
+        // Right-angle symbol (∟)
+        ctx.beginPath();
+        ctx.moveTo(sx - r, sy - r);
+        ctx.lineTo(sx - r, sy + r);
+        ctx.lineTo(sx + r, sy + r);
+        ctx.moveTo(sx - r, sy + 1);
+        ctx.lineTo(sx - 1, sy + 1);
+        ctx.lineTo(sx - 1, sy + r);
+        ctx.stroke();
+        break;
+      case 'tangent':
+        // Circle with tangent line across top
+        ctx.beginPath();
+        ctx.arc(sx, sy + 1.5, r - 1.5, 0, Math.PI * 2);
+        ctx.moveTo(sx - r - 1, sy - r + 2.5);
+        ctx.lineTo(sx + r + 1, sy - r + 2.5);
         ctx.stroke();
         break;
       default:
@@ -947,39 +1429,98 @@ export class DraftingViewport {
         ctx.stroke();
     }
 
+    const shortLbl = SNAP_SHORT_LABELS[this.activeSnap.kind] ?? this.activeSnap.kind.toUpperCase();
     ctx.font = '700 9.5px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(this.activeSnap.kind.toUpperCase(), sx + 9, sy - 9);
+    const tw = ctx.measureText(shortLbl).width;
+    ctx.fillStyle = 'rgba(22, 163, 74, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(sx + 9, sy - 20, tw + 8, 14, 3);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(shortLbl, sx + 13, sy - 13);
     ctx.restore();
   }
 
   private applyConstraints(raw: { x: number; y: number }): { x: number; y: number } {
+    this.activeTracking = null;
+    const origin = this.scene?.origin_offset_mm ?? { x: 0, y: 0, z: 0 };
+
     if (this.osnapEnabled && this.activeSnap) {
-      return { ...this.activeSnap.point };
+      const snappedLocal = {
+        x: this.activeSnap.point.x - origin.x,
+        y: this.activeSnap.point.y - origin.y,
+      };
+      this.acquiredSnapPt = snappedLocal;
+      return snappedLocal;
     }
-    if (!this.anchorWorld) return raw;
-    if (this.orthoEnabled) {
-      const dx = Math.abs(raw.x - this.anchorWorld.x);
-      const dy = Math.abs(raw.y - this.anchorWorld.y);
-      return dx >= dy
-        ? { x: raw.x, y: this.anchorWorld.y }
-        : { x: this.anchorWorld.x, y: raw.y };
-    }
-    if (this.polarEnabled) {
-      const dx = raw.x - this.anchorWorld.x;
-      const dy = raw.y - this.anchorWorld.y;
-      const len = Math.hypot(dx, dy);
-      if (len > 1e-3) {
-        const step = Math.PI / 4; // 45° polar tracking
-        const ang = Math.atan2(dy, dx);
-        const snapped = Math.round(ang / step) * step;
-        if (Math.abs(ang - snapped) < 0.14) {
-          return {
-            x: this.anchorWorld.x + len * Math.cos(snapped),
-            y: this.anchorWorld.y + len * Math.sin(snapped),
-          };
+
+    const tolMm = 9 / Math.max(MIN_VIEWPORT_ZOOM * 0.5, this.zoom);
+
+    if (this.anchorWorld) {
+      const a = this.anchorWorld;
+      if (this.orthoEnabled) {
+        const dx = Math.abs(raw.x - a.x);
+        const dy = Math.abs(raw.y - a.y);
+        if (dx >= dy) {
+          const deg = raw.x >= a.x ? 0 : 180;
+          this.activeTracking = { kind: 'ortho', origin: a, angleDeg: deg, label: `Ortho ${deg}°` };
+          return { x: raw.x, y: a.y };
+        }
+        const deg = raw.y >= a.y ? 90 : -90;
+        this.activeTracking = { kind: 'ortho', origin: a, angleDeg: deg, label: `Ortho ${deg}°` };
+        return { x: a.x, y: raw.y };
+      }
+
+      if (this.polarEnabled) {
+        const dx = raw.x - a.x;
+        const dy = raw.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 1e-4) {
+          // 15° polar increments (covers 0°, 15°, 30°, 45°, 60°, 75°, 90°, ...)
+          const step = Math.PI / 12;
+          const ang = Math.atan2(dy, dx);
+          const snapped = Math.round(ang / step) * step;
+          if (Math.abs(ang - snapped) < 0.085) {
+            const deg = Math.round((snapped * 180) / Math.PI);
+            this.activeTracking = {
+              kind: 'polar',
+              origin: a,
+              angleDeg: deg,
+              label: `Polar ${deg}°`,
+            };
+            return {
+              x: a.x + len * Math.cos(snapped),
+              y: a.y + len * Math.sin(snapped),
+            };
+          }
         }
       }
     }
+
+    // Horizontal / vertical alignment tracking against acquired snap point or world origin
+    if (this.polarEnabled && (DRAW_TOOLS.has(this.tool) || MODIFY_TOOLS.has(this.tool))) {
+      const refPt = this.acquiredSnapPt ?? { x: 0, y: 0 };
+      if (Math.abs(raw.y - refPt.y) <= tolMm) {
+        this.activeTracking = {
+          kind: 'align_h',
+          origin: refPt,
+          angleDeg: 0,
+          label: 'Track H 0°',
+        };
+        return { x: raw.x, y: refPt.y };
+      }
+      if (Math.abs(raw.x - refPt.x) <= tolMm) {
+        this.activeTracking = {
+          kind: 'align_v',
+          origin: refPt,
+          angleDeg: 90,
+          label: 'Track V 90°',
+        };
+        return { x: refPt.x, y: raw.y };
+      }
+    }
+
     return raw;
   }
 
@@ -1005,10 +1546,12 @@ export class DraftingViewport {
     ctx.setLineDash([6, 4]);
 
     let labelText = '';
+    const [ax, ay] = this.project(a.x, a.y, 0);
     const [bx, by] = this.project(b.x, b.y, 0);
-    if (this.tool === 'line' || this.tool === 'polyline' || this.tool === 'spline') {
+
+    if (this.tool === 'line' || this.tool === 'polyline' || this.tool === 'spline' || this.tool === 'measure') {
       ctx.beginPath();
-      if (this.multiPoints.length > 0) {
+      if (this.multiPoints.length > 0 && (this.tool === 'polyline' || this.tool === 'spline')) {
         this.multiPoints.forEach((pt, idx) => {
           const [px, py] = this.project(pt.x, pt.y, 0);
           if (idx === 0) ctx.moveTo(px, py);
@@ -1016,13 +1559,41 @@ export class DraftingViewport {
         });
         ctx.lineTo(bx, by);
       } else {
-        const [ax, ay] = this.project(a.x, a.y, 0);
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
       }
       ctx.stroke();
       const len = Math.hypot(b.x - a.x, b.y - a.y);
-      labelText = `L = ${formatMm(len, this.displayUnit, 2)}`;
+      const ang = ((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI).toFixed(1);
+      labelText = `${formatMm(len, this.displayUnit, 2)} ∠ ${ang}°`;
+    } else if (this.tool === 'rect') {
+      const corners = [
+        this.project(a.x, a.y, 0),
+        this.project(b.x, a.y, 0),
+        this.project(b.x, b.y, 0),
+        this.project(a.x, b.y, 0),
+      ];
+      ctx.beginPath();
+      corners.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.closePath();
+      ctx.stroke();
+      labelText = `${formatMm(Math.abs(b.x - a.x), this.displayUnit, 1)} × ${formatMm(Math.abs(b.y - a.y), this.displayUnit, 1)}`;
+    } else if (this.tool === 'xline' || this.tool === 'ray') {
+      const sdx = bx - ax;
+      const sdy = by - ay;
+      const slen = Math.hypot(sdx, sdy);
+      if (slen > 1e-3) {
+        const ux = sdx / slen;
+        const uy = sdy / slen;
+        const span = Math.hypot(this.width, this.height) * 2;
+        ctx.beginPath();
+        ctx.setLineDash([9, 4, 2, 4]);
+        ctx.moveTo(this.tool === 'xline' ? ax - ux * span : ax, this.tool === 'xline' ? ay - uy * span : ay);
+        ctx.lineTo(ax + ux * span, ay + uy * span);
+        ctx.stroke();
+      }
+      const ang = ((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI).toFixed(1);
+      labelText = `${this.tool === 'xline' ? 'XLine' : 'Ray'} ∠ ${ang}°`;
     } else if (this.tool === 'circle' || this.tool === 'polygon') {
       const radius = Math.hypot(b.x - a.x, b.y - a.y);
       const segs = this.tool === 'polygon' ? 6 : 48;
@@ -1040,8 +1611,8 @@ export class DraftingViewport {
       ctx.stroke();
       labelText = `R = ${formatMm(radius, this.displayUnit, 2)}`;
     } else if (this.tool === 'ellipse') {
-      const rx = Math.max(1, Math.abs(b.x - a.x));
-      const ry = Math.max(1, Math.abs(b.y - a.y));
+      const rx = Math.max(1e-3, Math.abs(b.x - a.x));
+      const ry = Math.max(1e-3, Math.abs(b.y - a.y));
       ctx.beginPath();
       for (let i = 0; i <= 48; i++) {
         const ang = (i * Math.PI * 2) / 48;
@@ -1050,10 +1621,9 @@ export class DraftingViewport {
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
-      labelText = `${rx.toFixed(0)} × ${ry.toFixed(0)}`;
+      labelText = `${rx.toFixed(1)} × ${ry.toFixed(1)}`;
     } else if (this.tool === 'arc') {
       if (!this.arcRadiusPt) {
-        const [ax, ay] = this.project(a.x, a.y, 0);
         ctx.beginPath();
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
@@ -1077,7 +1647,7 @@ export class DraftingViewport {
     }
     ctx.restore();
 
-    if (labelText) {
+    if (labelText && !this.dynEnabled) {
       ctx.save();
       ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
       const padX = 7;
@@ -1090,6 +1660,214 @@ export class DraftingViewport {
       ctx.fillText(labelText, bx + 12 + padX, by - 12);
       ctx.restore();
     }
+  }
+
+  private drawMeasureOverlay(ctx: CanvasRenderingContext2D): void {
+    const m = this.lastMeasure;
+    if (!m) return;
+    const [x1, y1] = this.project(m.p1.x, m.p1.y, 0);
+    const [x2, y2] = this.project(m.p2.x, m.p2.y, 0);
+    ctx.save();
+    ctx.strokeStyle = '#7C3AED';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5 - 16;
+    const txt = `ΔL=${formatMm(m.distanceMm, this.displayUnit, 2)} (ΔX=${formatMm(m.dxMm, this.displayUnit, 1)}, ΔY=${formatMm(m.dyMm, this.displayUnit, 1)}, ∠${m.angleDeg.toFixed(1)}°)`;
+    ctx.font = '600 10.5px ui-monospace, SFMono-Regular, monospace';
+    const w = ctx.measureText(txt).width + 14;
+    ctx.fillStyle = 'rgba(124, 58, 237, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(mx - w * 0.5, my - 10, w, 20, 4);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(txt, mx, my);
+    ctx.restore();
+  }
+
+  /**
+   * Two-way CAD selection marquee:
+   * - Left -> Right (`Window`): solid blue border + translucent blue fill
+   * - Right -> Left (`Crossing`): dashed green border + translucent green fill
+   */
+  private drawBoxSelection(ctx: CanvasRenderingContext2D): void {
+    if (!this.boxSelectStart || !this.boxSelectCurrent) return;
+    const x0 = this.boxSelectStart.sx;
+    const y0 = this.boxSelectStart.sy;
+    const x1 = this.boxSelectCurrent.sx;
+    const y1 = this.boxSelectCurrent.sy;
+    if (Math.hypot(x1 - x0, y1 - y0) < 4) return;
+
+    const isWindow = x1 >= x0;
+    const rx = Math.min(x0, x1);
+    const ry = Math.min(y0, y1);
+    const rw = Math.abs(x1 - x0);
+    const rh = Math.abs(y1 - y0);
+
+    ctx.save();
+    if (isWindow) {
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+      ctx.strokeStyle = '#2563EB';
+      ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.14)';
+      ctx.strokeStyle = '#16A34A';
+      ctx.setLineDash([6, 4]);
+    }
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    ctx.setLineDash([]);
+    ctx.font = '700 9.5px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillStyle = isWindow ? '#2563EB' : '#16A34A';
+    ctx.fillText(isWindow ? 'WINDOW' : 'CROSSING', rx + 5, Math.max(12, ry - 4));
+    ctx.restore();
+  }
+
+  private computeEntitiesInScreenBox(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    isWindow: boolean,
+  ): string[] {
+    if (!this.scene) return [];
+    const minX = Math.min(x0, x1);
+    const maxX = Math.max(x0, x1);
+    const minY = Math.min(y0, y1);
+    const maxY = Math.max(y0, y1);
+
+    const ptInside = (px: number, py: number): boolean =>
+      px >= minX && px <= maxX && py >= minY && py <= maxY;
+
+    // Liang-Barsky segment vs AABB intersection
+    const segIntersectsRect = (ax: number, ay: number, bx: number, by: number): boolean => {
+      if (ptInside(ax, ay) || ptInside(bx, by)) return true;
+      const dx = bx - ax;
+      const dy = by - ay;
+      let t0 = 0;
+      let t1 = 1;
+      const clip = (p: number, q: number): boolean => {
+        if (Math.abs(p) < 1e-9) return q >= 0;
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+        return true;
+      };
+      return (
+        clip(-dx, ax - minX) &&
+        clip(dx, maxX - ax) &&
+        clip(-dy, ay - minY) &&
+        clip(dy, maxY - ay)
+      );
+    };
+
+    const byEntity = new Map<string, { allInside: boolean; anyHit: boolean }>();
+    const recordSeg = (id: string, ax: number, ay: number, bx: number, by: number) => {
+      const st = byEntity.get(id) ?? { allInside: true, anyHit: false };
+      const bothIn = ptInside(ax, ay) && ptInside(bx, by);
+      if (!bothIn) st.allInside = false;
+      if (bothIn || segIntersectsRect(ax, ay, bx, by)) st.anyHit = true;
+      byEntity.set(id, st);
+    };
+
+    for (const seg of this.scene.segments) {
+      const [ax, ay] = this.project(seg.start_gpu[0], seg.start_gpu[1], seg.start_gpu[2]);
+      const [bx, by] = this.project(seg.end_gpu[0], seg.end_gpu[1], seg.end_gpu[2]);
+      recordSeg(seg.entity_id, ax, ay, bx, by);
+    }
+
+    for (const txt of this.scene.texts ?? []) {
+      const [tx, ty] = this.project(txt.position_gpu[0], txt.position_gpu[1], txt.position_gpu[2]);
+      recordSeg(txt.entity_id, tx, ty, tx, ty);
+    }
+
+    // Infinite guides cannot be fully enclosed in a finite Window box, only Crossing-selected
+    if (!isWindow) {
+      const span = Math.hypot(this.width, this.height) * 2.2;
+      for (const g of this.scene.guides ?? []) {
+        const [ox, oy] = this.project(g.origin_gpu[0], g.origin_gpu[1], g.origin_gpu[2]);
+        const [tx, ty] = this.project(
+          g.origin_gpu[0] + g.dir_gpu[0],
+          g.origin_gpu[1] + g.dir_gpu[1],
+          g.origin_gpu[2] + g.dir_gpu[2],
+        );
+        const len = Math.hypot(tx - ox, ty - oy) || 1;
+        const ux = (tx - ox) / len;
+        const uy = (ty - oy) / len;
+        const sx1 = g.bidirectional ? ox - ux * span : ox;
+        const sy1 = g.bidirectional ? oy - uy * span : oy;
+        const sx2 = ox + ux * span;
+        const sy2 = oy + uy * span;
+        if (segIntersectsRect(sx1, sy1, sx2, sy2)) {
+          byEntity.set(g.entity_id, { allInside: false, anyHit: true });
+        }
+      }
+    }
+
+    const matched: string[] = [];
+    for (const [id, st] of byEntity.entries()) {
+      if (isWindow ? st.allInside && st.anyHit : st.anyHit) {
+        matched.push(id);
+      }
+    }
+    return matched;
+  }
+
+  private emitDynamicHud(): void {
+    if (!this.callbacks.onDynamicHudUpdate) return;
+    if (!this.dynEnabled || !DRAW_TOOLS.has(this.tool) || this.layoutMode === 'paper') {
+      this.callbacks.onDynamicHudUpdate(null);
+      return;
+    }
+    const factor = UNIT_MM_FACTOR[this.displayUnit];
+    const isRadial = this.tool === 'circle' || this.tool === 'polygon' || this.tool === 'arc';
+    const a = this.anchorWorld;
+    const b = this.hoverWorld;
+
+    if (!a) {
+      this.callbacks.onDynamicHudUpdate({
+        visible: this.pointerInside,
+        screenX: this.lastPointerX,
+        screenY: this.lastPointerY,
+        isRadial: false,
+        primaryLabel: 'X',
+        primaryDisplayVal: (b.x / factor).toFixed(2),
+        angleDegVal: (b.y / factor).toFixed(2),
+        anchorWorld: null,
+        cursorWorld: b,
+      });
+      return;
+    }
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const distMm = Math.hypot(dx, dy);
+    const angDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    this.callbacks.onDynamicHudUpdate({
+      visible: true,
+      screenX: this.lastPointerX,
+      screenY: this.lastPointerY,
+      isRadial,
+      primaryLabel: isRadial ? 'R' : 'L',
+      primaryDisplayVal: (distMm / factor).toFixed(2),
+      angleDegVal: angDeg.toFixed(1),
+      anchorWorld: a,
+      cursorWorld: b,
+    });
   }
 
   /** Original crisp isometric ViewCube in top-right corner (`TOP`, `FRONT`, `RIGHT`). */
@@ -1127,7 +1905,6 @@ export class DraftingViewport {
 
     const dark = this.isDark(this.tokens.canvas);
     ctx.save();
-    // Soft ground shadow
     ctx.fillStyle = dark ? 'rgba(0,0,0,0.34)' : 'rgba(60,65,75,0.12)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + r + 8, dx * 0.88, 6.5, 0, 0, Math.PI * 2);
@@ -1164,12 +1941,10 @@ export class DraftingViewport {
       ctx.restore();
     };
 
-    // Isometric affine projection for crisp, non-overlapping face typography
     drawFace(topPts, 'top', 'TOP', dark ? '#3D4856' : '#E6ECF2', [0.866, 0.5, -0.866, 0.5]);
     drawFace(frontPts, 'front', 'FRONT', dark ? '#323C48' : '#CFD8E2', [0.82, 0.47, 0, 0.94]);
     drawFace(rightPts, 'right', 'RIGHT', dark ? '#2A333E' : '#BCC8D5', [0.82, -0.47, 0, 0.94]);
 
-    // Active view label below cube
     ctx.fillStyle = dark ? '#98A4B3' : '#586472';
     ctx.font = '700 9px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -1204,7 +1979,6 @@ export class DraftingViewport {
       ctx.lineTo(ex, ey);
       ctx.stroke();
 
-      // Tiny arrowhead
       const ang = Math.atan2(ey - oy, ex - ox);
       ctx.beginPath();
       ctx.moveTo(ex, ey);
@@ -1214,7 +1988,6 @@ export class DraftingViewport {
       ctx.fillStyle = axis.color;
       ctx.fill();
 
-      // Axis label
       ctx.font = '700 11px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1244,6 +2017,22 @@ export class DraftingViewport {
     return inside;
   }
 
+  private hitGuideDistance(sx: number, sy: number, g: RenderInfiniteGuide): number {
+    const [ox, oy] = this.project(g.origin_gpu[0], g.origin_gpu[1], g.origin_gpu[2]);
+    const [tx, ty] = this.project(
+      g.origin_gpu[0] + g.dir_gpu[0],
+      g.origin_gpu[1] + g.dir_gpu[1],
+      g.origin_gpu[2] + g.dir_gpu[2],
+    );
+    const dx = tx - ox;
+    const dy = ty - oy;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Infinity;
+    let t = ((sx - ox) * dx + (sy - oy) * dy) / lenSq;
+    if (!g.bidirectional && t < 0) t = 0;
+    return Math.hypot(sx - (ox + t * dx), sy - (oy + t * dy));
+  }
+
   private hitEntity(sx: number, sy: number): string | null {
     if (!this.scene) return null;
     let bestId: string | null = null;
@@ -1256,6 +2045,14 @@ export class DraftingViewport {
       if (d < bestDist) {
         bestDist = d;
         bestId = seg.entity_id;
+      }
+    }
+
+    for (const g of this.scene.guides ?? []) {
+      const d = this.hitGuideDistance(sx, sy, g);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = g.entity_id;
       }
     }
     return bestId;
@@ -1288,12 +2085,24 @@ export class DraftingViewport {
 
   private bindEvents(): void {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('pointerenter', () => {
+      this.pointerInside = true;
+      this.scheduleRender();
+    });
+    this.canvas.addEventListener('pointerleave', () => {
+      this.pointerInside = false;
+      this.hoveredEntityId = null;
+      this.emitDynamicHud();
+      this.scheduleRender();
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.canvas.setPointerCapture(e.pointerId);
       const rect = this.canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
+      this.lastPointerX = sx;
+      this.lastPointerY = sy;
 
       this.activePointers.set(e.pointerId, { x: sx, y: sy });
       if (this.activePointers.size === 2) {
@@ -1310,11 +2119,10 @@ export class DraftingViewport {
         return;
       }
 
-      // Middle/right click, Shift+click, or Select tool drag pans viewport
-      if (e.button === 1 || e.button === 2 || e.shiftKey) {
+      // Middle/right click or Alt+click pans viewport smoothly in any tool
+      if (e.button === 1 || e.button === 2 || e.altKey) {
         this.isPanning = true;
-        this.lastPointerX = sx;
-        this.lastPointerY = sy;
+        this.canvas.style.cursor = 'grabbing';
         return;
       }
 
@@ -1326,6 +2134,7 @@ export class DraftingViewport {
           this.multiPoints.push(world);
           this.anchorWorld = world;
           this.hoverWorld = world;
+          this.emitDynamicHud();
           this.scheduleRender();
           return;
         }
@@ -1348,45 +2157,25 @@ export class DraftingViewport {
             this.anchorWorld = null;
             this.arcRadiusPt = null;
           }
+          this.emitDynamicHud();
           this.scheduleRender();
           return;
         }
         if (!this.anchorWorld) {
           this.anchorWorld = world;
           this.hoverWorld = world;
+          this.lastMeasure = null;
+          this.emitDynamicHud();
           this.scheduleRender();
         } else {
-          const a = this.anchorWorld;
-          if (this.tool === 'line') {
-            if (Math.hypot(world.x - a.x, world.y - a.y) > 1e-4) {
-              this.callbacks.onCommitLine(a.x, a.y, world.x, world.y);
-            }
-          } else if (this.tool === 'circle') {
-            const radius = Math.hypot(world.x - a.x, world.y - a.y);
-            if (radius > 1e-4) {
-              this.callbacks.onCommitCircle(a.x, a.y, radius);
-            }
-          } else if (this.tool === 'ellipse') {
-            const rx = Math.abs(world.x - a.x);
-            const ry = Math.abs(world.y - a.y);
-            if (rx > 1e-4 && ry > 1e-4) {
-              this.callbacks.onCommitEntity(
-                { type: 'ellipse2_d', center: a, rx_mm: rx, ry_mm: ry, rotation_rad: 0 },
-                `Ellipse ${rx.toFixed(1)}×${ry.toFixed(1)}`,
-              );
-            }
-          } else if (this.tool === 'polygon') {
-            const r = Math.hypot(world.x - a.x, world.y - a.y);
-            if (r > 1e-4) {
-              this.callbacks.onCommitEntity(
-                { type: 'polygon2_d', center: a, radius_mm: r, sides: 6, rotation_rad: 0 },
-                `Polygon (6) R=${r.toFixed(1)}`,
-              );
-            }
-          }
-          this.anchorWorld = null;
-          this.scheduleRender();
+          this.commitSecondPoint(this.anchorWorld, world);
         }
+        return;
+      }
+
+      if (this.tool === 'match_prop') {
+        const hit = this.hitEntity(sx, sy);
+        this.callbacks.onMatchPropClick?.(hit);
         return;
       }
 
@@ -1404,15 +2193,20 @@ export class DraftingViewport {
         }
         if (this.tool === 'select') {
           if (hit) {
-            this.selectedEntityId = hit;
-            this.callbacks.onClickEntity(hit);
+            if (e.shiftKey) {
+              if (this.selectedEntityIds.has(hit)) this.selectedEntityIds.delete(hit);
+              else this.selectedEntityIds.add(hit);
+            } else {
+              this.selectedEntityIds = new Set([hit]);
+            }
+            this.selectedEntityId = Array.from(this.selectedEntityIds)[0] ?? null;
+            this.callbacks.onClickEntity(this.selectedEntityId);
+            this.callbacks.onSelectionChange?.(Array.from(this.selectedEntityIds), 'single');
             this.scheduleRender();
           } else {
-            this.pointerDown = true;
-            this.isPanning = true;
-            this.lastPointerX = sx;
-            this.lastPointerY = sy;
-            this.canvas.style.cursor = 'grabbing';
+            // Start 2-way Window / Crossing box selection
+            this.boxSelectStart = { sx, sy };
+            this.boxSelectCurrent = { sx, sy };
           }
         }
       }
@@ -1428,16 +2222,19 @@ export class DraftingViewport {
       const rect = this.canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
+      this.pointerInside = true;
 
       if (this.activePointers.has(e.pointerId)) {
         this.activePointers.set(e.pointerId, { x: sx, y: sy });
       }
-      // Touch pinch-zoom
       if (this.activePointers.size === 2) {
         const pts = Array.from(this.activePointers.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         if (this.lastPinchDist > 10) {
-          this.zoom = Math.max(0.25, Math.min(25, this.zoom * (dist / this.lastPinchDist)));
+          const midX = (pts[0].x + pts[1].x) * 0.5;
+          const midY = (pts[0].y + pts[1].y) * 0.5;
+          this.applyZoomAroundScreen(this.zoom * (dist / this.lastPinchDist), midX, midY);
+          this.targetZoom = this.zoom;
           this.scheduleRender();
         }
         this.lastPinchDist = dist;
@@ -1447,15 +2244,7 @@ export class DraftingViewport {
       const prevHoverCube = this.hoveredCubeFace;
       this.hoveredCubeFace = this.hitCube(sx, sy);
       if (prevHoverCube !== this.hoveredCubeFace) {
-        this.canvas.style.cursor = this.hoveredCubeFace
-          ? 'pointer'
-          : DRAW_TOOLS.has(this.tool)
-            ? 'crosshair'
-            : this.tool === 'delete'
-              ? 'not-allowed'
-              : MODIFY_TOOLS.has(this.tool)
-                ? 'cell'
-                : 'grab';
+        this.updateCursorStyle();
         this.scheduleRender();
       }
 
@@ -1468,24 +2257,36 @@ export class DraftingViewport {
         return;
       }
 
+      this.lastPointerX = sx;
+      this.lastPointerY = sy;
+
+      if (this.boxSelectStart) {
+        this.boxSelectCurrent = { sx, sy };
+        this.scheduleRender();
+        return;
+      }
+
+      // Hover highlight in select/modify mode
+      const nextHoverEnt = !DRAW_TOOLS.has(this.tool) ? this.hitEntity(sx, sy) : null;
+      if (nextHoverEnt !== this.hoveredEntityId) {
+        this.hoveredEntityId = nextHoverEnt;
+        this.scheduleRender();
+      }
+
       const rawWorld = this.unprojectToPlane(sx, sy);
       const origin = this.scene?.origin_offset_mm ?? { x: 0, y: 0, z: 0 };
 
-      // Async Rust OSNAP lookup when drawing/modifying
+      // Async Rust OSNAP lookup (including Perpendicular & Tangent relative to anchorWorld)
       if (this.osnapEnabled && (DRAW_TOOLS.has(this.tool) || MODIFY_TOOLS.has(this.tool)) && !this.snapQueryBusy) {
         this.snapQueryBusy = true;
-        const radiusMm = Math.max(6, 14 / this.zoom);
-        fetch('/api/snap', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            cursor: { x: origin.x + rawWorld.x, y: origin.y + rawWorld.y },
-            radius_mm: radiusMm,
-          }),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { snap: SnapCandidate | null } | null) => {
-            this.activeSnap = data?.snap ?? null;
+        const radiusMm = Math.max(0.002, 13 / Math.max(MIN_VIEWPORT_ZOOM * 0.5, this.zoom));
+        const worldAnchor = this.anchorWorld
+          ? { x: origin.x + this.anchorWorld.x, y: origin.y + this.anchorWorld.y }
+          : null;
+        draftenApi
+          .snapQuery({ x: origin.x + rawWorld.x, y: origin.y + rawWorld.y }, radiusMm, worldAnchor)
+          .then((data) => {
+            this.activeSnap = (data?.snap as SnapCandidate | null) ?? null;
             this.scheduleRender();
           })
           .catch(() => {
@@ -1502,9 +2303,10 @@ export class DraftingViewport {
         origin.x + world.x,
         origin.y + world.y,
         origin.z,
-        this.activeSnap?.kind,
+        this.activeSnap?.kind ?? this.activeTracking?.label,
       );
-      if (DRAW_TOOLS.has(this.tool)) {
+      this.emitDynamicHud();
+      if (DRAW_TOOLS.has(this.tool) || this.fullCrosshair || this.activeTracking) {
         this.scheduleRender();
       }
     });
@@ -1512,31 +2314,79 @@ export class DraftingViewport {
     const endPointer = (e: PointerEvent) => {
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size < 2) this.lastPinchDist = 0;
-      this.pointerDown = false;
-      this.isPanning = false;
-      if (this.tool === 'select') this.canvas.style.cursor = 'grab';
+
+      if (this.boxSelectStart && this.boxSelectCurrent) {
+        const dx = this.boxSelectCurrent.sx - this.boxSelectStart.sx;
+        const dy = this.boxSelectCurrent.sy - this.boxSelectStart.sy;
+        if (Math.hypot(dx, dy) >= 4) {
+          const isWindow = dx >= 0;
+          const hits = this.computeEntitiesInScreenBox(
+            this.boxSelectStart.sx,
+            this.boxSelectStart.sy,
+            this.boxSelectCurrent.sx,
+            this.boxSelectCurrent.sy,
+            isWindow,
+          );
+          if (e.shiftKey) {
+            for (const id of hits) this.selectedEntityIds.add(id);
+          } else {
+            this.selectedEntityIds = new Set(hits);
+          }
+          this.selectedEntityId = Array.from(this.selectedEntityIds)[0] ?? null;
+          this.callbacks.onClickEntity(this.selectedEntityId);
+          this.callbacks.onSelectionChange?.(
+            Array.from(this.selectedEntityIds),
+            isWindow ? 'window' : 'crossing',
+          );
+        } else if (!e.shiftKey) {
+          this.selectedEntityIds.clear();
+          this.selectedEntityId = null;
+          this.callbacks.onClickEntity(null);
+          this.callbacks.onSelectionChange?.([], 'single');
+        }
+        this.boxSelectStart = null;
+        this.boxSelectCurrent = null;
+        this.scheduleRender();
+      }
+
+      if (this.isPanning) {
+        this.isPanning = false;
+        this.updateCursorStyle();
+      }
     };
     this.canvas.addEventListener('pointerup', endPointer);
     this.canvas.addEventListener('pointercancel', endPointer);
 
+    // Wide proportional zoom (0.001x - 10,000x) locked strictly to cursor
     this.canvas.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.12 : 0.89;
         const rect = this.canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left - this.width * 0.5 - this.panX;
-        const my = e.clientY - rect.top - this.height * 0.52 - this.panY;
-        const prevZoom = this.zoom;
-        this.zoom = Math.max(0.25, Math.min(25, this.zoom * factor));
-        const ratio = this.zoom / prevZoom;
-        this.panX -= mx * (ratio - 1);
-        this.panY -= my * (ratio - 1);
-        this.scheduleRender();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const rawDy = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+        const clampedDy = Math.max(-360, Math.min(360, rawDy));
+        const factor = Math.exp(-clampedDy * 0.0022);
+
+        const base = this.zoomAnimRaf !== null ? this.targetZoom : this.zoom;
+        const desired = Math.max(MIN_VIEWPORT_ZOOM, Math.min(MAX_VIEWPORT_ZOOM, base * factor));
+        this.targetZoom = desired;
+        this.zoomAnchorSx = sx;
+        this.zoomAnchorSy = sy;
+
+        if (this.smoothZoomDamping) {
+          // Apply 68% immediately for zero-lag responsiveness, ease remaining 32% smoothly at 60fps
+          const immediate = this.zoom * Math.pow(desired / Math.max(1e-9, this.zoom), 0.68);
+          this.applyZoomAroundScreen(immediate, sx, sy);
+          this.scheduleRender();
+          this.startZoomDampingLoop();
+        } else {
+          this.applyZoomAroundScreen(desired, sx, sy);
+          this.scheduleRender();
+        }
       },
       { passive: false },
     );
-
-    void this.pointerDown;
   }
 }

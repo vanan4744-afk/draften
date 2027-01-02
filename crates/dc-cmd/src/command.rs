@@ -286,6 +286,27 @@ pub enum CommandPayload {
         #[serde(default)]
         depends_on: Vec<FeatureNodeId>,
     },
+    DeleteEntities {
+        ids: Vec<EntityId>,
+    },
+    SetEntityLayer {
+        ids: Vec<EntityId>,
+        layer_id: LayerId,
+    },
+    CleanDrawing {
+        #[serde(default = "default_true")]
+        remove_duplicates: bool,
+        #[serde(default = "default_true")]
+        purge_unused: bool,
+    },
+    SetFeatureSuppressed {
+        id: FeatureNodeId,
+        suppressed: bool,
+    },
+    SetDagRollback {
+        #[serde(default)]
+        index: Option<usize>,
+    },
 }
 
 fn default_lineweight_mm() -> f64 {
@@ -349,6 +370,11 @@ impl CommandPayload {
             Self::AddRevolveFeature { .. } => "add_revolve_feature",
             Self::AddBooleanFeature { .. } => "add_boolean_feature",
             Self::AddEdgeModifyFeature { .. } => "add_edge_modify_feature",
+            Self::DeleteEntities { .. } => "delete_entities",
+            Self::SetEntityLayer { .. } => "set_entity_layer",
+            Self::CleanDrawing { .. } => "clean_drawing",
+            Self::SetFeatureSuppressed { .. } => "set_feature_suppressed",
+            Self::SetDagRollback { .. } => "set_dag_rollback",
         }
     }
 }
