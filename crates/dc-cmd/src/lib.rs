@@ -751,4 +751,170 @@ mod tests {
             .contains_key(&sketch_id));
         Ok(())
     }
+
+    #[test]
+    fn stage_3c1_parametric_feature_commands_undo_redo() -> Result<(), Box<dyn std::error::Error>> {
+        use dc_doc::{
+            BooleanKind, DagNodeKind, EdgeModifySpec, ExtrudeOp, FeatureNodeId, PrimitiveSpec,
+            SketchData, SketchPlane, TopoKind, TopoRef, TopoRole,
+        };
+        use dc_math::Point3;
+        use dc_solver::{PointVar, SketchPrimitive2D};
+
+        let mut bus = CommandBus::new(Document::new("Stage 3C-1 Cmd"));
+        let sk_id = FeatureNodeId::new();
+        let sketch = SketchData {
+            plane: SketchPlane::Xy,
+            points: vec![
+                PointVar {
+                    id: 1,
+                    x: 0.0,
+                    y: 0.0,
+                    fixed: true,
+                },
+                PointVar {
+                    id: 2,
+                    x: 40.0,
+                    y: 0.0,
+                    fixed: true,
+                },
+                PointVar {
+                    id: 3,
+                    x: 40.0,
+                    y: 25.0,
+                    fixed: true,
+                },
+                PointVar {
+                    id: 4,
+                    x: 0.0,
+                    y: 25.0,
+                    fixed: true,
+                },
+            ],
+            circles: vec![],
+            entities: vec![
+                SketchPrimitive2D::Line { id: 1, a: 1, b: 2 },
+                SketchPrimitive2D::Line { id: 2, a: 2, b: 3 },
+                SketchPrimitive2D::Line { id: 3, a: 3, b: 4 },
+                SketchPrimitive2D::Line { id: 4, a: 4, b: 1 },
+            ],
+            constraints: vec![],
+            last_status: None,
+            closed_loops: vec![],
+        };
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddSketchFeature {
+                id: sk_id,
+                name: "Base Sketch".into(),
+                sketch,
+                depends_on: vec![],
+            },
+        ))?;
+
+        let ext_id = FeatureNodeId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddExtrudeFeature {
+                id: ext_id,
+                name: "Pad 15mm".into(),
+                sketch_node: sk_id,
+                loop_index: 0,
+                depth_mm: 15.0,
+                op: ExtrudeOp::Pad,
+                target_solid: None,
+                color: [120, 148, 178, 255],
+                depends_on: vec![],
+            },
+        ))?;
+
+        // Auto-dependency on sketch_node must be recorded
+        assert!(bus
+            .committed_document()
+            .feature_dag
+            .nodes
+            .get(&ext_id)
+            .ok_or("missing extrude")?
+            .depends_on
+            .contains(&sk_id));
+
+        // Update depth -> 22.5 mm, then undo back to 15.0 mm
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Cli,
+            CommandPayload::UpdateExtrudeFeature {
+                id: ext_id,
+                depth_mm: 22.5,
+            },
+        ))?;
+        bus.undo()?;
+        if let DagNodeKind::ExtrudeFeature { depth_mm, .. } = &bus
+            .committed_document()
+            .feature_dag
+            .nodes
+            .get(&ext_id)
+            .ok_or("missing extrude")?
+            .kind
+        {
+            assert!((*depth_mm - 15.0).abs() < 1e-9);
+        } else {
+            return Err("expected ExtrudeFeature".into());
+        }
+
+        // Add tool box + Boolean Subtract + EdgeModify Chamfer, then undo all
+        let tool_id = FeatureNodeId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddSolidPrimitive {
+                id: tool_id,
+                name: "Tool".into(),
+                primitive: PrimitiveSpec::Box {
+                    width_mm: 10.0,
+                    depth_mm: 10.0,
+                    height_mm: 20.0,
+                },
+                origin_mm: Point3::new(20.0, 12.5, 0.0)?,
+                color: [200, 100, 100, 255],
+                depends_on: vec![],
+            },
+        ))?;
+        let bool_id = FeatureNodeId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddBooleanFeature {
+                id: bool_id,
+                name: "Subtract".into(),
+                kind: BooleanKind::Subtract,
+                base_solid: ext_id,
+                tool_solid: tool_id,
+                color: [120, 148, 178, 255],
+                depends_on: vec![],
+            },
+        ))?;
+        let ch_id = FeatureNodeId::new();
+        bus.execute(CommandEnvelope::new(
+            CommandSource::Ui,
+            CommandPayload::AddEdgeModifyFeature {
+                id: ch_id,
+                name: "Chamfer 2mm".into(),
+                target_solid: bool_id,
+                target_edges: vec![TopoRef::new(
+                    ext_id.0,
+                    TopoKind::Edge,
+                    TopoRole::CornerEdge,
+                    0,
+                )],
+                spec: EdgeModifySpec::Chamfer { distance_mm: 2.0 },
+                color: [120, 148, 178, 255],
+                depends_on: vec![],
+            },
+        ))?;
+        assert_eq!(bus.committed_document().feature_dag.nodes.len(), 5);
+
+        bus.undo()?;
+        bus.undo()?;
+        assert_eq!(bus.committed_document().feature_dag.nodes.len(), 3);
+        bus.redo()?;
+        assert_eq!(bus.committed_document().feature_dag.nodes.len(), 4);
+        Ok(())
+    }
 }

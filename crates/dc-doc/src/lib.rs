@@ -9,7 +9,10 @@ pub mod sketch;
 pub mod topo_ref;
 
 pub use block::{transform_block_child, BlockDef, BlockId};
-pub use dag::{DagError, DagNodeKind, FeatureDag, FeatureNode, FeatureNodeId, PrimitiveSpec};
+pub use dag::{
+    BooleanKind, DagError, DagNodeKind, EdgeModifySpec, ExtrudeOp, FeatureDag, FeatureNode,
+    FeatureNodeId, PrimitiveSpec, RevolveAxis,
+};
 pub use document::{
     DocError, Document, DocumentMetadata, CURRENT_SCHEMA_VERSION, MIN_READER_VERSION,
 };

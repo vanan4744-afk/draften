@@ -848,6 +848,120 @@ fn apply_payload(
             doc.touch();
             InverseAction::RestoreFeature(prev)
         }
+        CommandPayload::AddExtrudeFeature {
+            id,
+            name,
+            sketch_node,
+            loop_index,
+            depth_mm,
+            op,
+            target_solid,
+            color,
+            depends_on,
+        } => {
+            doc.feature_dag.add_node(
+                *id,
+                name.clone(),
+                DagNodeKind::ExtrudeFeature {
+                    sketch_node: *sketch_node,
+                    loop_index: *loop_index,
+                    depth_mm: *depth_mm,
+                    op: *op,
+                    target_solid: *target_solid,
+                    color: *color,
+                },
+                depends_on.clone(),
+            )?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RemoveFeature(*id)
+        }
+        CommandPayload::UpdateExtrudeFeature { id, depth_mm } => {
+            let prev = doc
+                .feature_dag
+                .nodes
+                .get(id)
+                .cloned()
+                .ok_or(DagError::UnknownNode(*id))?;
+            doc.feature_dag.update_extrude(*id, *depth_mm)?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RestoreFeature(prev)
+        }
+        CommandPayload::AddRevolveFeature {
+            id,
+            name,
+            sketch_node,
+            loop_index,
+            axis,
+            angle_rad,
+            color,
+            depends_on,
+        } => {
+            doc.feature_dag.add_node(
+                *id,
+                name.clone(),
+                DagNodeKind::RevolveFeature {
+                    sketch_node: *sketch_node,
+                    loop_index: *loop_index,
+                    axis: axis.clone(),
+                    angle_rad: *angle_rad,
+                    color: *color,
+                },
+                depends_on.clone(),
+            )?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RemoveFeature(*id)
+        }
+        CommandPayload::AddBooleanFeature {
+            id,
+            name,
+            kind,
+            base_solid,
+            tool_solid,
+            color,
+            depends_on,
+        } => {
+            doc.feature_dag.add_node(
+                *id,
+                name.clone(),
+                DagNodeKind::BooleanFeature {
+                    kind: *kind,
+                    base_solid: *base_solid,
+                    tool_solid: *tool_solid,
+                    color: *color,
+                },
+                depends_on.clone(),
+            )?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RemoveFeature(*id)
+        }
+        CommandPayload::AddEdgeModifyFeature {
+            id,
+            name,
+            target_solid,
+            target_edges,
+            spec,
+            color,
+            depends_on,
+        } => {
+            doc.feature_dag.add_node(
+                *id,
+                name.clone(),
+                DagNodeKind::EdgeModifyFeature {
+                    target_solid: *target_solid,
+                    target_edges: target_edges.clone(),
+                    spec: spec.clone(),
+                    color: *color,
+                },
+                depends_on.clone(),
+            )?;
+            let _ = doc.feature_dag.recompute_dirty()?;
+            doc.touch();
+            InverseAction::RemoveFeature(*id)
+        }
     };
 
     Ok((

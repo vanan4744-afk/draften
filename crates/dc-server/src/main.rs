@@ -11,7 +11,7 @@ use dc_io::{
 use dc_kernel_ffi::{AnalyticalKernel, GeometryKernel, TessellationCache};
 use dc_math::Point2;
 use dc_render::{
-    build_scene_mesh_packet, extract_scene, MeshBvh, RenderScene, DEFAULT_CIRCLE_SEGMENTS,
+    build_scene_mesh_packet, extract_scene, pick_scene_ray, RenderScene, DEFAULT_CIRCLE_SEGMENTS,
 };
 use dc_solver::{Constraint2D, SketchSystem2D};
 use serde::{Deserialize, Serialize};
@@ -652,17 +652,17 @@ fn route_request(
             let Ok(guard) = state.lock() else {
                 return ("500 Internal Server Error", err_json("state lock poisoned"));
             };
-            let packet = match build_scene_mesh_packet(
+            let hit = match pick_scene_ray(
                 guard.bus.visible_document(),
                 &guard.kernel,
                 &guard.tess_cache,
                 DEFAULT_MESH_DEFLECTION_MM,
+                req.origin,
+                req.direction,
             ) {
-                Ok(p) => p,
+                Ok(h) => h,
                 Err(e) => return ("422 Unprocessable Entity", err_json(&e.to_string())),
             };
-            let bvh = MeshBvh::build(&packet);
-            let hit = bvh.pick_ray(req.origin, req.direction);
             serialize_ok(&serde_json::json!({ "hit": hit }))
         }
         ("POST", "/api/solver/check") => {

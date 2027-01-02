@@ -68,11 +68,11 @@
 
 | ID | Fungsi / Kemampuan | Tahap | Target Rilis | Status | Catatan / Lisensi / Bridge |
 |---|---|---|---|---|---|
-| F-201 | Integrasi kernel B-Rep 3D (Open CASCADE via C ABI dinamis) | 3A | `V1.0` | sebagian | Trait `GeometryKernel` (`dc-kernel-ffi`), `AnalyticalKernel` f64 manifold + `TopoRef` + `TessellationCache`, `native/occt-bridge` C++20 (`try/catch`, `BRepCheck_Analyzer`, `BRepTools_History`) lolos build 0 warning; **OCCT belum terpasang lokal**, fallback non-OCCT aktif |
+| F-201 | Integrasi kernel B-Rep 3D (Open CASCADE via C ABI dinamis) | 3A/3C-1 | `V1.0` | sebagian | Trait `GeometryKernel` (`dc-kernel-ffi`), `AnalyticalKernel` `f64` manifold + `TopoRef` + `TessellationCache`, & `native/occt-bridge` C++20 (`try/catch`, `BRepCheck_Analyzer`, `BRepTools_History`) **teruji nyata melawan OpenCASCADE 7.6.3** di Linux (`11/11` tes `--features occt` lulus, 0 warning) + job CI `occt-bridge-check`; bundling `.dll`/`.dylib`/`.so` di installer lintas OS & STEP/IGES (`Tahap 5`) belum |
 | F-202 | Sketsa 2D/3D berconstraint geometrik & dimensional (solver `f64`) | 3A/3B | `V1.0` | teruji | 3A+3B selesai: `dc-solver` clean-room `f64` (13 constraint incl. `Tangent`, `Concentric`, `Angle`, `Midpoint`, guard anti-`NaN`/`Inf`), 4 status (`Under`/`Fully`/`Over`/`Conflicting`), `detect_closed_loops`, node DAG `SketchFeature` (`.drf` + Undo/Redo), Sketch Mode interaktif (`XY`/`XZ`/`YZ`/`Face`, warna biru/hijau/kuning/merah). |
-| F-203 | Pohon fitur parametrik (history-based): extrude, revolve, sweep, loft, hole, rib, shell, draft, fillet, chamfer, pattern | 3C | `V1.0` | belum | Penamaan topologi stabil |
-| F-204 | Direct / Synchronous modeling (push/pull face, move/offset/delete face tanpa syarat history) | 3C | `V1.0` | belum | Versi dasar di 3C |
-| F-205 | Operasi Boolean solid (union, subtract, intersect, split) | 3C | `V1.0` | belum |  |
+| F-203 | Pohon fitur parametrik (history-based): extrude, revolve, sweep, loft, hole, rib, shell, draft, fillet, chamfer, pattern | 3C-1/3C-2 | `V1.0` | sebagian | **3C-1 selesai:** `Extrude` (`Pad` & `Cut`), `Revolve`, `Fillet`, & `Chamfer` dari `SketchFeature` (termasuk sketsa `PlanarFace` via `TopoRef` Anti-TNP, uji edit dimensi 3× berturut-turut di `golden_geometry.rs`, Undo/Redo Command Bus, `.drf`, & UI WebGL2); *sweep, loft, hole, rib, shell, draft, & pattern* di 3C-2 |
+| F-204 | Direct / Synchronous modeling (push/pull face, move/offset/delete face tanpa syarat history) | 3C-2 | `V1.0` | belum | Versi dasar dijadwalkan di 3C-2 |
+| F-205 | Operasi Boolean solid (union, subtract, intersect, split) | 3C-1/3C-2 | `V1.0` | sebagian | **3C-1 selesai:** `Union`, `Subtract`, & `Intersect` watertight 2-manifold (`AnalyticalKernel` BSP CSG `f64` & `OcctKernel` `BRepAlgoAPI` + pelacakan `TopoRef` + UI/CLI); *split* di 3C-2 |
 | F-206 | Konfigurasi & keluarga part (part families) | 3C | `V1.0` | belum | Bagian 8B |
 | F-207 | Tabel desain (design table) & persamaan/parameter/rumus global | 3C | `V1.0` | belum | Bagian 8B |
 | F-208 | Desain top-down (layout skeleton & referensi lintas part) | 3C | `V1.0` | belum | Bagian 8B |
@@ -219,4 +219,4 @@
 
 ---
 
-*Ringkasan progres saat ini (Tahap 3B selesai di lokal, menunggu konfirmasi sebelum Tahap 3C): **23 / 136 fitur** berstatus `teruji`, **22 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`, `F-201`), **91 / 136** `belum`. Kolom `Target Rilis` memisahkan **62 `V1.0`** dan **74 `V2.0+`** tanpa menghapus satu pun baris.*
+*Ringkasan progres saat ini (Tahap 3C-1 selesai di lokal, menunggu konfirmasi sebelum push & lanjut Tahap 3C-2): **23 / 136 fitur** berstatus `teruji`, **24 / 136** `sebagian` (`F-001`, `F-019`, `F-021`, `F-023`, `F-024`, `F-025`, `F-026`, `F-101`–`F-109`, `F-111`, `F-112`, `F-114`, `F-116`, `F-117`, `F-201`, `F-203`, `F-205`), **89 / 136** `belum`. Kolom `Target Rilis` memisahkan **62 `V1.0`** dan **74 `V2.0+`** tanpa menghapus satu pun baris.*

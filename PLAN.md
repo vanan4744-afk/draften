@@ -1,6 +1,6 @@
 # PLAN.md — Arsitektur & Rencana Pengembangan Draften
 
-> Status: **Tahap 2C (penutup Tahap 2) selesai & teruji lokal (Rust 34 tes + fuzz DXF/SVG + PDF + UI E2E + screenshot) — Menunggu persetujuan pengguna untuk masuk Tahap 3.**  
+> Status: **Tahap 3C-1 (Inti Parametrik 3D: Extrude Pad/Cut, Revolve, Boolean, Fillet/Chamfer via TopoRef Anti-TNP + Uji OpenCASCADE Nyata & CI Job) selesai & teruji lokal (59 tes workspace default + 11 tes OCCT 7.6.3 asli + UI WebGL2 E2E + screenshot) — Menunggu persetujuan pengguna sebelum push & lanjut Tahap 3C-2.**  
 > Tanggal penyusunan: 2026-12-30  
 > Repositori: `vanan4744-afk/draften` (visibilitas: `PUBLIC`, GitHub Releases gratis tersedia; diganti nama dari `-DraftCore` pada 2027-01-01).
 
@@ -271,7 +271,8 @@ Sesuai aturan 8D, tidak mengklaim "pertama di dunia". Ringkasan hasil pencarian 
 - **Tahap 3 — Kernel 3D & Parametrik (dipecah menjadi 4 subtahap):**
   - **Tahap 3A — Antarmuka `GeometryKernel`, Fondasi OCCT, Solver Awal, & Viewport `wgpu` 3D:** mendefinisikan trait `GeometryKernel` di `crates/dc-kernel-ffi` (backend *stub/analytical* default ringan + kerangka `native/occt-bridge` C++20 dinamis), fondasi solver sketsa parametrik `f64`, viewport `wgpu` 3D *shaded* (depth buffer, lighting, edge highlight, orbit/zoom 3D mulus), dan primitif solid dasar (*Box, Cylinder, Sphere, Cone*).
   - **Tahap 3B — Sketsa 2D-to-3D & Constraint Solver Lengkap:** bidang sketsa 2D pada datum/muka 3D, *Geometric Constraint Solver* (`coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`, `tangent`, `equal`, `concentric`, `symmetric`) & *Dimensional Constraint Solver* `f64` dengan indikator `under` / `fully` / `over-constrained`.
-  - **Tahap 3C — Pemodelan Parametrik, Feature Tree & Direct Modeling Dasar:** operasi *Extrude, Revolve, Sweep, Loft, Fillet, Chamfer, Boolean* (`union/subtract/intersect/split`), *Feature Tree* dengan penamaan topologi dasar + konfigurasi/tabel parameter, serta *direct modeling* dasar (*push/pull/move/offset face*).
+  - **Tahap 3C-1 — Inti Parametrik 3D, Boolean, Fillet/Chamfer & Uji OpenCASCADE CI:** `Extrude` (*Pad* & *Cut*) dan `Revolve` dari *closed loop* `SketchFeature` (termasuk sketsa di atas *PlanarFace* hasil fitur sebelumnya via `TopoRef` Anti-TNP), operasi Boolean solid dasar (`Union`, `Subtract`, `Intersect`), `Fillet` & `Chamfer` berpelacak `TopoRef` dengan validasi *2-manifold watertight*, job CI terpisah `occt-bridge-check` (`--features occt` terhadap OpenCASCADE asli), serta *Golden Parametric Chain Test* (edit dimensi 3× berturut-turut).
+  - **Tahap 3C-2 — Pemodelan Parametrik Lanjutan, Direct Modeling Dasar & Tabel Desain:** *Sweep, Loft, Shell, Pattern* (linear/circular), Boolean *Split*, *direct modeling* dasar (*push/pull/move/offset face*), serta konfigurasi part / tabel desain & persamaan parameter global.
   - **Tahap 3D — Pemodelan Berbasis Kode (Code-CAD) & 2D-ke-3D Dasar:** DSL/skrip parametrik **clean-room** (*tanpa menyalin kode GPL OpenSCAD*) yang tetap melewati `CommandBus::execute` dengan sandbox waktu/memori (termasuk fondasi skrip Python opsional), serta konversi dasar profil 2D tertutup (`.drf`/DXF/SVG) ke solid 3D.
 - **Tahap 4 — Surface, Mesh & Pemodelan Lanjutan:** surface presisi/kelas A, subdivision/freeform, mesh, sheet metal, weldment, mold, implicit/lattice, multi-body, 2D-ke-3D lanjutan (dari PDF vektor / hasil pindai).
 - **Tahap 5 — Assembly, Gambar Teknik & STEP/IGES:** constraints assembly, assembly besar, clash check, exploded view, BOM, proyeksi otomatis ISO/SNI & ANSI, potongan/detail, GD&T, PMI, STEP/IGES, pengenalan fitur & perbaikan geometri, compare 2 versi.
@@ -570,4 +571,40 @@ Agar crate inti Rust (`dc-math`, `dc-doc`, `dc-cmd`, `dc-io`, `dc-render`) tetap
   - `src-tauri` dengan perintah baru `solve_sketch_payload` belum di-compile lokal (`libwebkit2gtk-4.1-dev` tidak ada di VM); akan terverifikasi otomatis oleh job `tauri-check` saat di-push.
   - Uji fisik di Windows/macOS/Android untuk Tahap 3B belum dijalankan.
   - **Berhenti menunggu persetujuan eksplisit pengguna sebelum masuk Tahap 3C.**
+
+### Tahap 3C-1 (Inti Parametrik 3D: `Extrude` Pad/Cut, `Revolve`, Boolean, `Fillet`/`Chamfer`, `TopoRef` Anti-TNP & Uji OpenCASCADE Nyata) — 2027-01-01
+- **Verifikasi CI Tahap 3B:**
+  - Commit `de82d0d` di-push ke `origin/main` → GitHub Actions CI run **`53146412757` `success` di seluruh 3 job** (`Rust Core` 1m2s, `TypeScript & Vite UI Build` 9s, `Tauri v2 Shell Compile Check (src-tauri)` 1m49s termasuk `solve_sketch_payload`).
+- **Keputusan arsitektur & cakupan selesai:**
+  1. **Node Parametrik Baru di Document DAG & Command Bus (`crates/dc-doc/src/dag.rs`, `crates/dc-cmd`):**
+     - Menambah `ExtrudeFeature` (`ExtrudeOp::Pad | Cut`, `depth_mm`, `target_solid`), `RevolveFeature` (`RevolveAxis::SketchY | SketchX | Custom`, `angle_rad`), `BooleanFeature` (`Union | Subtract | Intersect`), dan `EdgeModifyFeature` (`Fillet { radius_mm, segments } | Chamfer { distance_mm }`, `target_edges: Vec<TopoRef>`).
+     - Otomatis merangkai `depends_on` di DAG (termasuk ketergantungan implisit `SketchPlane::PlanarFace` ke node pemilik `target.feature_id`) dengan penolakan siklus dan evaluasi ulang inkremental.
+     - Seluruh mutasi berjalan eksklusif lewat `CommandBus::execute` (`AddExtrudeFeature`, `UpdateExtrudeFeature`, `AddRevolveFeature`, `AddBooleanFeature`, `AddEdgeModifyFeature`) lengkap dengan `InverseAction` Undo/Redo atomik dan kompatibilitas mundur `.drf` (`#[serde(default)]`).
+  2. **Evaluator Solid DAG & Anti-TNP `PlanarFace` (`crates/dc-kernel-ffi/src/eval.rs`, `csg.rs`, `analytical.rs`):**
+     - `evaluate_dag_solids` mengeksekusi pohon fitur dalam urutan topologis, melacak body yang dikonsumsi (`consumed`) vs body aktif (`active_bodies`), dan memetakan ulang `SketchPlane::PlanarFace` secara dinamis lewat kecocokan `TopoRef` eksak, peran semantik (`top_cap`, `bottom_cap`, `side_face`), maupun rantai `HistoryMapping` sehingga sketsa di muka atas ikut bergeser akurat saat dimensi dasar diubah.
+     - Mesin BSP CSG clean-room `f64` (`crates/dc-kernel-ffi/src/csg.rs`) menggunakan konstanta toleransi terpusat `CSG_PLANE_EPS_MM = 1e-5` di `dc-math::tolerance`, pengelasan T-junction (`csg_solid_to_mesh`), dan validator `verify_manifold` sadar-genus (`V - E + F = 2 - 2g` per komponen terhubung, `unmatched == 0`, `over_shared == 0`, bebas *pinch-vertex*).
+  3. **Bridge Dinamis C++20 OpenCASCADE Asli & Job CI `occt-bridge-check` (`native/occt-bridge`, `crates/dc-kernel-ffi/src/ffi.rs`, `.github/workflows/ci.yml`):**
+     - Menambahkan fungsi C ABI `dc_occt_extrude_profile`, `dc_occt_revolve_profile`, `dc_occt_boolean` (`BRepAlgoAPI_Fuse/Cut/Common` + `BRepTools_History::IsRemoved`), `dc_occt_fillet_edges` (`BRepFilletAPI_MakeFillet`), dan `dc_occt_chamfer_edges` (`BRepFilletAPI_MakeChamfer`) — seluruhnya dibungkus `try/catch` ketat dan divalidasi `BRepCheck_Analyzer`.
+     - `crates/dc-kernel-ffi/build.rs` hanya menautkan `draften_occt_bridge` bila `--features occt` diaktifkan, sehingga build default (`cargo test --workspace`) tetap 100% bebas ketergantungan wajib C++/OCCT.
+     - Menambahkan job terpisah **`occt-bridge-check`** di `.github/workflows/ci.yml` (SHA-pinned, `permissions: contents: read`, memasang `libocct-modeling-algorithms-dev`, `libocct-data-exchange-dev`, `libtbb-dev` di `ubuntu-latest`, membangun `native/occt-bridge` dengan `-DDRAFTEN_REQUIRE_OCCT=ON`, lalu menjalankan `clippy` dan `cargo test -p dc-kernel-ffi --features occt`).
+  4. **Ray-Picking 3D Ber-`TopoRef` & UI Tab `Model 3D` (`crates/dc-render/src/bvh.rs`, `apps/desktop/src/`):**
+     - `pick_scene_ray` kini mengembalikan `normal`, `topo_ref`, dan `face_origin_mm` dari muka solid aktif sehingga tombol **`Muka`** (`sketch-top-face`) langsung membuka sketsa 2D pada muka planar hasil `Extrude`/primitif via `TopoRef`.
+     - Tab `Model 3D` menampilkan panel **`Parametrik 3D`** (`Sketsa`, `Muka`, `Ekstrusi`, `Potong`, `Revolve`, `2D/3D`) dan **`Boolean & Tepi`** (`Gabung`, `Kurang`, `Irisan`, `Fillet`, `Chamfer`) dalam satu baris bersih tanpa horizontal overflow (`scrollWidth = 1280px`), dilengkapi perintah CLI (`extrude`/`ekstrusi`, `cut`/`potong`, `revolve`, `union`/`gabung`, `subtract`/`kurang`, `intersect`/`irisan`, `fillet3d`, `chamfer3d`, `box`, `cyl`) dan urutan pohon dock **`Fitur`** sesuai urutan topologis DAG.
+- **0 dependensi crate Rust / paket npm baru** pada build default.
+- **Bukti uji (Linux Ubuntu 24.04 + OpenCASCADE 7.6.3 + Chromium WebGL2):**
+  - `cargo fmt --all -- --check` & `rustfmt --edition 2021 --check apps/desktop/src-tauri/src/lib.rs`: **lolos**.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **0 error, 0 warning**.
+  - `cargo check -p dc-render --features native-wgpu`: **lolos**.
+  - `cargo test --workspace --all-targets` (default non-OCCT): **59 passed, 0 failed** (`dc-cmd`: 9 termasuk `stage_3c1_parametric_feature_commands_undo_redo`, `golden_geometry`: 10 termasuk **`golden_parametric_chain_extrude_topface_sketch_cut_three_edits`** dengan 3× edit dimensi berturut-turut `(60×40 → 80×50 → 100×60 → 55×42)` yang memverifikasi Euler `0` genus-1 watertight, galat volume/luas `< 0,4%`, selubung dinding lubang 96-gon, posisi pusat lubang `< 1e-4 mm`, & `eval_count == 1` pada node tidak terdampak; plus tes golden `Revolve`, `Boolean`, dan `Fillet`/`Chamfer`).
+  - Build CMake `native/occt-bridge` mode stub maupun mode OpenCASCADE 7.6.3 asli (`-DDRAFTEN_REQUIRE_OCCT=ON`): **lolos, 0 warning**.
+  - `cargo clippy -p dc-kernel-ffi --features occt --all-targets -- -D warnings` & `cargo test -p dc-kernel-ffi --features occt`: **11 passed, 0 failed** (termasuk **`occt_real_parametric_chain_boolean_fillet_chamfer`** pada B-Rep OpenCASCADE asli).
+  - `npm --prefix apps/desktop run build`: **lolos** (`827 ms`, JS `203,55 kB`, CSS `18,76 kB`).
+  - Playwright E2E WebGL2 (`1280×720`): **`STAGE3C1_E2E_ALL_PASSED`** — rantai `Sketsa 1` → `Extrude 2` → sketsa `PlanarFace` `Sketsa 3` → `Cut 4` (`1.578 tri`) → edit `+5 mm` (`23,0 mm`, lubang `TopoRef` tetap utuh) → `Fillet R3.0` (`2.352 tri`) → Undo/Redo → simpan/muat `.drf` (5 node DAG utuh) → showcase tema Gelap (`Boolean Subtract`, `Intersect`, `Chamfer 3.0`, `Boolean Union`, `Revolve 360°` torus `6.914 tri`), **36 paket biner `DRFM`** (hingga `709.920 B`), `scroll_widths: [1280, 1280, 1280]`, **0 console/page/network error**.
+  - Screenshot nyata terverifikasi visual: `stage3c1_extrude_cut_light.png`, `stage3c1_parametric_showcase_dark.png`.
+- **Batasan jujur tersisa:**
+  - Backend default murni-Rust (`AnalyticalKernel`) memodelkan silinder/lingkaran/fillet sebagai polihedron faset berpresisi tinggi (96 segmen, watertight 2-manifold); representasi B-Rep analitik/NURBS eksak aktif ketika dikompilasi dengan `--features occt`.
+  - Fitur Tahap 3C lanjutan (*Sweep, Loft, Hole, Rib, Shell, Draft, Pattern, Boolean Split, Direct Modeling push/pull/offset face, Konfigurasi/Part Families, Tabel Desain, Top-down skeleton*) dijadwalkan pada **Tahap 3C-2**, sehingga `F-203` dan `F-205` ditandai jujur `sebagian`.
+  - `libwebkit2gtk-4.1-dev` belum terpasang di VM Linux lokal sehingga `src-tauri` (`pick_3d_ray`) dan job CI baru `occt-bridge-check` baru akan berjalan di runner GitHub Actions setelah commit Tahap 3C-1 di-push atas persetujuan pengguna.
+  - Uji fisik pada perangkat Windows, macOS, dan Android untuk Tahap 3C-1 belum dilakukan.
+  - **Commit disimpan lokal — berhenti menunggu konfirmasi eksplisit pengguna sebelum push ke `origin/main` dan lanjut ke Tahap 3C-2.**
 

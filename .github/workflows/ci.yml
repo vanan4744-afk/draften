@@ -86,3 +86,38 @@ jobs:
       - name: Check src-tauri compiles cleanly
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 
+  occt-bridge-check:
+    name: OpenCASCADE C++20 Dynamic Bridge & Real B-Rep Tests (--features occt)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+
+      - name: Install OpenCASCADE LGPL-2.1 development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libtbb-dev libocct-modeling-algorithms-dev libocct-data-exchange-dev
+
+      - name: Build native/occt-bridge shared library against real OpenCASCADE
+        run: |
+          cmake -S native/occt-bridge -B target/occt-bridge -DCMAKE_BUILD_TYPE=Release -DDRAFTEN_REQUIRE_OCCT=ON
+          cmake --build target/occt-bridge --parallel
+
+      - name: Lint dc-kernel-ffi with --features occt
+        env:
+          DRAFTEN_OCCT_BRIDGE_LIB_DIR: ${{ github.workspace }}/target/occt-bridge
+          LD_LIBRARY_PATH: ${{ github.workspace }}/target/occt-bridge
+        run: cargo clippy -p dc-kernel-ffi --features occt --all-targets -- -D warnings
+
+      - name: Run real OpenCASCADE B-Rep parametric chain, Boolean, Fillet & Chamfer tests
+        env:
+          DRAFTEN_OCCT_BRIDGE_LIB_DIR: ${{ github.workspace }}/target/occt-bridge
+          LD_LIBRARY_PATH: ${{ github.workspace }}/target/occt-bridge
+        run: cargo test -p dc-kernel-ffi --features occt --all-targets -- --nocapture
+
+

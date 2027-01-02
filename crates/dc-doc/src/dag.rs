@@ -4,7 +4,7 @@
 //! are represented as a Directed Acyclic Graph (DAG) so editing a single parameter only
 //! recomputes downstream impacted nodes.
 
-use crate::sketch::SketchData;
+use crate::sketch::{SketchData, SketchPlane};
 use crate::topo_ref::TopoRef;
 use dc_math::Point3;
 use serde::{Deserialize, Serialize};
@@ -37,8 +37,86 @@ pub enum DagError {
     CycleDetected,
     #[error("invalid primitive dimension: {0}")]
     InvalidDimension(&'static str),
+    #[error("invalid parametric feature specification: {0}")]
+    InvalidFeature(&'static str),
     #[error("non-finite position coordinate")]
     NonFinitePosition,
+}
+
+/// Extrude operation mode (`Pad` adds material or starts a new body; `Cut` subtracts from target).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtrudeOp {
+    #[default]
+    Pad,
+    Cut,
+}
+
+/// Revolution axis for [`DagNodeKind::RevolveFeature`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(tag = "axis_type", rename_all = "snake_case")]
+pub enum RevolveAxis {
+    /// Revolve around the sketch local V (+Y) axis passing through the sketch plane origin.
+    #[default]
+    SketchY,
+    /// Revolve around the sketch local U (+X) axis passing through the sketch plane origin.
+    SketchX,
+    /// Revolve around an arbitrary 3D world-space axis (`mm`, non-zero direction).
+    Custom {
+        origin_mm: Point3,
+        direction: [f64; 3],
+    },
+}
+
+/// Solid Boolean operation kind (`Union`, `Subtract`, `Intersect`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BooleanKind {
+    Union,
+    Subtract,
+    Intersect,
+}
+
+/// Edge modification specification (`Fillet` or symmetric `Chamfer`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "modify_type", rename_all = "snake_case")]
+pub enum EdgeModifySpec {
+    Fillet {
+        radius_mm: f64,
+        #[serde(default = "default_fillet_segments")]
+        segments: u32,
+    },
+    Chamfer {
+        distance_mm: f64,
+    },
+}
+
+fn default_fillet_segments() -> u32 {
+    6
+}
+
+impl EdgeModifySpec {
+    pub fn validate(&self) -> Result<(), DagError> {
+        match *self {
+            Self::Fillet {
+                radius_mm,
+                segments,
+            } => {
+                if !radius_mm.is_finite() || radius_mm <= 0.0 {
+                    return Err(DagError::InvalidFeature("fillet radius_mm must be > 0"));
+                }
+                if segments < 1 {
+                    return Err(DagError::InvalidFeature("fillet segments must be >= 1"));
+                }
+            }
+            Self::Chamfer { distance_mm } => {
+                if !distance_mm.is_finite() || distance_mm <= 0.0 {
+                    return Err(DagError::InvalidFeature("chamfer distance_mm must be > 0"));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Parametric 3D solid primitive specifications (internal units: `mm`, `f64`).
@@ -79,6 +157,14 @@ fn default_cyl_segments() -> u32 {
 
 fn default_sphere_rings() -> u32 {
     16
+}
+
+fn default_feature_color() -> [u8; 4] {
+    [120, 148, 178, 255]
+}
+
+fn default_tau() -> f64 {
+    std::f64::consts::TAU
 }
 
 impl PrimitiveSpec {
@@ -238,6 +324,44 @@ pub enum DagNodeKind {
     SketchFeature {
         sketch: SketchData,
     },
+    ExtrudeFeature {
+        sketch_node: FeatureNodeId,
+        #[serde(default)]
+        loop_index: usize,
+        depth_mm: f64,
+        #[serde(default)]
+        op: ExtrudeOp,
+        #[serde(default)]
+        target_solid: Option<FeatureNodeId>,
+        #[serde(default = "default_feature_color")]
+        color: [u8; 4],
+    },
+    RevolveFeature {
+        sketch_node: FeatureNodeId,
+        #[serde(default)]
+        loop_index: usize,
+        #[serde(default)]
+        axis: RevolveAxis,
+        #[serde(default = "default_tau")]
+        angle_rad: f64,
+        #[serde(default = "default_feature_color")]
+        color: [u8; 4],
+    },
+    BooleanFeature {
+        kind: BooleanKind,
+        base_solid: FeatureNodeId,
+        tool_solid: FeatureNodeId,
+        #[serde(default = "default_feature_color")]
+        color: [u8; 4],
+    },
+    EdgeModifyFeature {
+        target_solid: FeatureNodeId,
+        #[serde(default)]
+        target_edges: Vec<TopoRef>,
+        spec: EdgeModifySpec,
+        #[serde(default = "default_feature_color")]
+        color: [u8; 4],
+    },
 }
 
 /// Single feature node stored inside the Document DAG.
@@ -281,22 +405,147 @@ impl FeatureDag {
         id: FeatureNodeId,
         name: impl Into<String>,
         kind: DagNodeKind,
-        depends_on: Vec<FeatureNodeId>,
+        mut depends_on: Vec<FeatureNodeId>,
     ) -> Result<(), DagError> {
+        let mut push_dep = |dep: FeatureNodeId| {
+            if !depends_on.contains(&dep) {
+                depends_on.push(dep);
+            }
+        };
+
+        match &kind {
+            DagNodeKind::SolidPrimitive {
+                primitive,
+                origin_mm,
+                ..
+            } => {
+                primitive.validate()?;
+                if !origin_mm.x.is_finite() || !origin_mm.y.is_finite() || !origin_mm.z.is_finite()
+                {
+                    return Err(DagError::NonFinitePosition);
+                }
+            }
+            DagNodeKind::SketchFeature { sketch } => {
+                if let SketchPlane::PlanarFace { target, .. } = &sketch.plane {
+                    let parent = FeatureNodeId(target.feature_id);
+                    if self.nodes.contains_key(&parent) {
+                        push_dep(parent);
+                    }
+                }
+            }
+            DagNodeKind::ExtrudeFeature {
+                sketch_node,
+                depth_mm,
+                op,
+                target_solid,
+                ..
+            } => {
+                if !depth_mm.is_finite() || *depth_mm <= 0.0 {
+                    return Err(DagError::InvalidFeature("extrude depth_mm must be > 0"));
+                }
+                if !self.nodes.contains_key(sketch_node) {
+                    return Err(DagError::UnknownNode(*sketch_node));
+                }
+                push_dep(*sketch_node);
+                if *op == ExtrudeOp::Cut && target_solid.is_none() {
+                    return Err(DagError::InvalidFeature(
+                        "extrude cut requires target_solid",
+                    ));
+                }
+                if let Some(target) = target_solid {
+                    if !self.nodes.contains_key(target) {
+                        return Err(DagError::UnknownNode(*target));
+                    }
+                    push_dep(*target);
+                }
+            }
+            DagNodeKind::RevolveFeature {
+                sketch_node,
+                axis,
+                angle_rad,
+                ..
+            } => {
+                if !angle_rad.is_finite()
+                    || *angle_rad <= 0.0
+                    || *angle_rad > std::f64::consts::TAU + 1e-6
+                {
+                    return Err(DagError::InvalidFeature(
+                        "revolve angle_rad must be in (0, 2*pi]",
+                    ));
+                }
+                if let RevolveAxis::Custom {
+                    origin_mm,
+                    direction,
+                } = axis
+                {
+                    if !origin_mm.x.is_finite()
+                        || !origin_mm.y.is_finite()
+                        || !origin_mm.z.is_finite()
+                    {
+                        return Err(DagError::NonFinitePosition);
+                    }
+                    let d2 = direction[0] * direction[0]
+                        + direction[1] * direction[1]
+                        + direction[2] * direction[2];
+                    if !d2.is_finite() || d2 <= 1e-18 {
+                        return Err(DagError::InvalidFeature(
+                            "revolve custom axis direction must be non-zero",
+                        ));
+                    }
+                }
+                if !self.nodes.contains_key(sketch_node) {
+                    return Err(DagError::UnknownNode(*sketch_node));
+                }
+                push_dep(*sketch_node);
+            }
+            DagNodeKind::BooleanFeature {
+                base_solid,
+                tool_solid,
+                ..
+            } => {
+                if base_solid == tool_solid {
+                    return Err(DagError::InvalidFeature(
+                        "boolean base_solid and tool_solid must differ",
+                    ));
+                }
+                if !self.nodes.contains_key(base_solid) {
+                    return Err(DagError::UnknownNode(*base_solid));
+                }
+                if !self.nodes.contains_key(tool_solid) {
+                    return Err(DagError::UnknownNode(*tool_solid));
+                }
+                push_dep(*base_solid);
+                push_dep(*tool_solid);
+            }
+            DagNodeKind::EdgeModifyFeature {
+                target_solid,
+                target_edges,
+                spec,
+                ..
+            } => {
+                spec.validate()?;
+                if !self.nodes.contains_key(target_solid) {
+                    return Err(DagError::UnknownNode(*target_solid));
+                }
+                push_dep(*target_solid);
+                for edge_ref in target_edges {
+                    let owner = FeatureNodeId(edge_ref.feature_id);
+                    if self.nodes.contains_key(&owner) {
+                        push_dep(owner);
+                    }
+                }
+            }
+            DagNodeKind::Parameter { value_mm } => {
+                if !value_mm.is_finite() {
+                    return Err(DagError::NonFinitePosition);
+                }
+            }
+            DagNodeKind::ReferenceFeature { .. } => {}
+        }
+
         for dep in &depends_on {
             if !self.nodes.contains_key(dep) {
                 return Err(DagError::UnknownNode(*dep));
-            }
-        }
-        if let DagNodeKind::SolidPrimitive {
-            primitive,
-            origin_mm,
-            ..
-        } = &kind
-        {
-            primitive.validate()?;
-            if !origin_mm.x.is_finite() || !origin_mm.y.is_finite() || !origin_mm.z.is_finite() {
-                return Err(DagError::NonFinitePosition);
             }
         }
 
@@ -436,6 +685,21 @@ impl FeatureDag {
         let node = self.nodes.get_mut(&id).ok_or(DagError::UnknownNode(id))?;
         if let DagNodeKind::SketchFeature { sketch } = &mut node.kind {
             *sketch = new_sketch;
+        }
+        self.mark_dirty_with_dependents(id);
+        Ok(())
+    }
+
+    /// Update an extrude feature's depth (`mm`) and mark only it + downstream dependents dirty.
+    pub fn update_extrude(&mut self, id: FeatureNodeId, new_depth_mm: f64) -> Result<(), DagError> {
+        if !new_depth_mm.is_finite() || new_depth_mm <= 0.0 {
+            return Err(DagError::InvalidFeature("extrude depth_mm must be > 0"));
+        }
+        let node = self.nodes.get_mut(&id).ok_or(DagError::UnknownNode(id))?;
+        if let DagNodeKind::ExtrudeFeature { depth_mm, .. } = &mut node.kind {
+            *depth_mm = new_depth_mm;
+        } else {
+            return Err(DagError::InvalidFeature("node is not an ExtrudeFeature"));
         }
         self.mark_dirty_with_dependents(id);
         Ok(())

@@ -17,9 +17,11 @@
 //!   - `tri_indices`:   `tri_index_count` × `u32`
 //!   - `edge_indices`:  `edge_index_count` × `u32`
 
-use dc_doc::{DagNodeKind, Document};
-use dc_kernel_ffi::{GeometryKernel, KernelError, TessellationCache};
-use dc_math::Point3;
+use dc_doc::Document;
+use dc_kernel_ffi::{
+    evaluate_dag_solids, GeometryKernel, KernelError, SolidData, TessellationCache,
+};
+use dc_math::{FloatingOrigin, Point3};
 use std::fmt;
 
 pub const MESH_PACKET_MAGIC: [u8; 4] = *b"DRFM";
@@ -310,54 +312,62 @@ fn read_f64(bytes: &[u8], offset: usize) -> Result<f64, MeshPacketError> {
     Ok(f64::from_le_bytes(arr))
 }
 
-/// Build a combined zero-JSON [`BinaryMeshPacket`] from all visible solid primitives in `doc.feature_dag`.
+/// Build a combined zero-JSON [`BinaryMeshPacket`] from all active 3D bodies in `doc.feature_dag`
+/// (primitives, extrudes, cuts, revolves, booleans, fillets, and chamfers).
 pub fn build_scene_mesh_packet(
     doc: &Document,
     kernel: &dyn GeometryKernel,
     cache: &TessellationCache,
     deflection_mm: f64,
 ) -> Result<BinaryMeshPacket, KernelError> {
-    let mut packet = BinaryMeshPacket::empty(doc.origin.offset_mm);
+    let eval = evaluate_dag_solids(&doc.feature_dag, kernel)?;
+    build_packet_from_bodies(
+        &eval.active_bodies,
+        doc.origin,
+        kernel,
+        cache,
+        deflection_mm,
+    )
+}
 
-    for node in doc.feature_dag.nodes.values() {
-        if !node.visible {
-            continue;
+/// Assemble a [`BinaryMeshPacket`] directly from pre-evaluated active [`SolidData`] bodies.
+pub fn build_packet_from_bodies(
+    bodies: &[SolidData],
+    origin: FloatingOrigin,
+    kernel: &dyn GeometryKernel,
+    cache: &TessellationCache,
+    deflection_mm: f64,
+) -> Result<BinaryMeshPacket, KernelError> {
+    let mut packet = BinaryMeshPacket::empty(origin.offset_mm);
+
+    for solid in bodies {
+        let mesh = cache.get_or_tessellate(kernel, solid, deflection_mm)?;
+        let base_v = packet.vertex_count() as u32;
+        let v_count = mesh.vertex_count();
+
+        for i in 0..v_count {
+            let p = Point3 {
+                x: mesh.positions_f64[i * 3],
+                y: mesh.positions_f64[i * 3 + 1],
+                z: mesh.positions_f64[i * 3 + 2],
+            };
+            // Mandatory RTE origin subtraction (AGENTS.md §4.1)
+            let gpu_p = origin.to_gpu_f32(p);
+            packet.positions_f32.extend_from_slice(&gpu_p);
+            packet.normals_f32.push(mesh.normals_f64[i * 3] as f32);
+            packet.normals_f32.push(mesh.normals_f64[i * 3 + 1] as f32);
+            packet.normals_f32.push(mesh.normals_f64[i * 3 + 2] as f32);
+            packet.colors_rgba8.extend_from_slice(&solid.color);
+            packet.face_ids_u32.push(mesh.face_ids[i]);
         }
-        if let DagNodeKind::SolidPrimitive {
-            primitive,
-            origin_mm,
-            color,
-        } = &node.kind
-        {
-            let solid = kernel.make_primitive(node.id, primitive, *origin_mm, *color, None)?;
-            let mesh = cache.get_or_tessellate(kernel, &solid, deflection_mm)?;
-            let base_v = packet.vertex_count() as u32;
-            let v_count = mesh.vertex_count();
 
-            for i in 0..v_count {
-                let p = Point3 {
-                    x: mesh.positions_f64[i * 3],
-                    y: mesh.positions_f64[i * 3 + 1],
-                    z: mesh.positions_f64[i * 3 + 2],
-                };
-                // Mandatory RTE origin subtraction (AGENTS.md §4.1)
-                let gpu_p = doc.origin.to_gpu_f32(p);
-                packet.positions_f32.extend_from_slice(&gpu_p);
-                packet.normals_f32.push(mesh.normals_f64[i * 3] as f32);
-                packet.normals_f32.push(mesh.normals_f64[i * 3 + 1] as f32);
-                packet.normals_f32.push(mesh.normals_f64[i * 3 + 2] as f32);
-                packet.colors_rgba8.extend_from_slice(color);
-                packet.face_ids_u32.push(mesh.face_ids[i]);
-            }
-
-            for &idx in &mesh.tri_indices {
-                packet.tri_indices_u32.push(base_v + idx);
-            }
-            for &idx in &mesh.edge_indices {
-                packet.edge_indices_u32.push(base_v + idx);
-            }
-            packet.mesh_count += 1;
+        for &idx in &mesh.tri_indices {
+            packet.tri_indices_u32.push(base_v + idx);
         }
+        for &idx in &mesh.edge_indices {
+            packet.edge_indices_u32.push(base_v + idx);
+        }
+        packet.mesh_count += 1;
     }
 
     Ok(packet)

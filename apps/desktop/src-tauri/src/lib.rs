@@ -15,7 +15,8 @@ use dc_io::{
 use dc_kernel_ffi::{AnalyticalKernel, GeometryKernel, TessellationCache};
 use dc_math::Point2;
 use dc_render::{
-    build_scene_mesh_packet, extract_scene, MeshBvh, PickHit, RenderScene, DEFAULT_CIRCLE_SEGMENTS,
+    build_scene_mesh_packet, extract_scene, pick_scene_ray, PickHit, RenderScene,
+    DEFAULT_CIRCLE_SEGMENTS,
 };
 use dc_solver::{Constraint2D, SketchSystem2D};
 use serde::Serialize;
@@ -537,17 +538,16 @@ fn pick_3d_ray(
         .inner
         .lock()
         .map_err(|_| "state lock poisoned".to_owned())?;
-    let packet = build_scene_mesh_packet(
+    let hit = pick_scene_ray(
         guard.bus.visible_document(),
         &guard.kernel,
         &guard.tess_cache,
         DEFAULT_MESH_DEFLECTION_MM,
+        origin,
+        direction,
     )
     .map_err(|e| e.to_string())?;
-    let bvh = MeshBvh::build(&packet);
-    Ok(Pick3dResponse {
-        hit: bvh.pick_ray(origin, direction),
-    })
+    Ok(Pick3dResponse { hit })
 }
 
 #[tauri::command]

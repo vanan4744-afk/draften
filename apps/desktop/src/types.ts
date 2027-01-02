@@ -145,11 +145,55 @@ export interface SketchSolveReport {
   closed_loops: ClosedLoop[];
 }
 
+export type ExtrudeOp = 'pad' | 'cut';
+
+export type RevolveAxis =
+  | { axis_type: 'sketch_y' }
+  | { axis_type: 'sketch_x' }
+  | { axis_type: 'custom'; origin_mm: Point3; direction: [number, number, number] };
+
+export type BooleanKind = 'union' | 'subtract' | 'intersect';
+
+export type EdgeModifySpec =
+  | { modify_type: 'fillet'; radius_mm: number; segments?: number }
+  | { modify_type: 'chamfer'; distance_mm: number };
+
 export type DagNodeKind =
   | { node_type: 'parameter'; value_mm: number }
   | { node_type: 'solid_primitive'; primitive: PrimitiveSpec; origin_mm: Point3; color: [number, number, number, number] }
   | { node_type: 'reference_feature'; target: TopoRef }
-  | { node_type: 'sketch_feature'; sketch: SketchData };
+  | { node_type: 'sketch_feature'; sketch: SketchData }
+  | {
+      node_type: 'extrude_feature';
+      sketch_node: string;
+      loop_index: number;
+      depth_mm: number;
+      op: ExtrudeOp;
+      target_solid?: string | null;
+      color: [number, number, number, number];
+    }
+  | {
+      node_type: 'revolve_feature';
+      sketch_node: string;
+      loop_index: number;
+      axis: RevolveAxis;
+      angle_rad: number;
+      color: [number, number, number, number];
+    }
+  | {
+      node_type: 'boolean_feature';
+      kind: BooleanKind;
+      base_solid: string;
+      tool_solid: string;
+      color: [number, number, number, number];
+    }
+  | {
+      node_type: 'edge_modify_feature';
+      target_solid: string;
+      target_edges: TopoRef[];
+      spec: EdgeModifySpec;
+      color: [number, number, number, number];
+    };
 
 export interface FeatureNode {
   id: string;
@@ -179,6 +223,9 @@ export interface PickHit {
   face_id: number;
   distance_mm: number;
   hit_point_rte: [number, number, number];
+  normal?: [number, number, number];
+  topo_ref?: TopoRef | null;
+  face_origin_mm?: [number, number, number] | null;
 }
 
 export type SolveStatus =

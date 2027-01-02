@@ -52,6 +52,18 @@ export function createStarterSketch(plane: SketchPlane = { plane_type: 'xy' }): 
   };
 }
 
+export function createEmptyPlaneSketch(plane: SketchPlane): SketchData {
+  return {
+    plane,
+    points: [],
+    circles: [],
+    entities: [],
+    constraints: [],
+    last_status: null,
+    closed_loops: [],
+  };
+}
+
 export function statusColor(status: SolveStatus | null | undefined): string {
   if (!status) return STATUS_COLOR.under_constrained;
   return STATUS_COLOR[status.status] ?? STATUS_COLOR.under_constrained;

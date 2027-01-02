@@ -1,6 +1,6 @@
 # LICENSES.md — Daftar Dependensi, Lisensi, & Risiko Hukum Draften
 
-> Status: **Hotfix `v0.2.2` — menambah `@tauri-apps/api 2.13.0` & `@tauri-apps/plugin-dialog 2.9.0` (MIT/Apache-2.0, 0 vulnerabilities).**  
+> Status: **Tahap 3C-1 — 0 dependensi crate/npm baru pada build default; `Open CASCADE 7.6.3` (LGPL-2.1 + OCCT Exception) & `oneTBB` (Apache-2.0) terverifikasi lewat tautan dinamis opsional `--features occt` di Linux lokal & job CI `occt-bridge-check`.**  
 > File ini wajib diperbarui setiap kali crate, paket npm, library C++, atau bridge eksternal ditambahkan.
 
 ## 1. Kebijakan Lisensi Inti Draften
@@ -14,12 +14,12 @@
 |---|---|---|---|
 | **Rust Cargo crates (Tahap 1A)** — `serde 1.0.230`, `serde_json 1.0.157`, `thiserror 2.0.27`, `uuid 1.30.0`, `sha2 0.10.9`, `zip 2.6.1`, `chrono 0.4.46`, `tempfile 3.27.0` | MIT / Apache-2.0 (`zip`: MIT) | Inti dokumen, Command Bus, atomic save, checksum | Aktif & terkompilasi di Tahap 1A (verifikasi otomatis lanjutan via `cargo-deny` di CI Tahap 1C). |
 | **wgpu `24.0.5`** (optional feature `native-wgpu` di `dc-render`) | MIT / Apache-2.0 | Renderer GPU (Vulkan, Metal, DirectX 12) | Terkompilasi di Tahap 1C (`cargo check -p dc-render --features native-wgpu`). |
-| **Tauri v2** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Shell desktop & Android WebView | Scaffold & IPC selesai di Tahap 1C; build desktop `v0.2.0` sukses di CI Linux/Windows/macOS x64 & arm64. |
+| **Tauri v2** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Shell desktop & Android WebView | Scaffold & IPC selesai di Tahap 1C; build desktop `v0.2.0`–`v0.2.2` sukses di CI Linux/Windows/macOS x64 & arm64. |
 | **tauri-plugin-dialog `2`** (`apps/desktop/src-tauri`) | MIT / Apache-2.0 | Dialog file OS native (Open/Save `.drf`, Import/Export DXF/SVG/PDF/DWG) | Ditambahkan di hotfix `v0.2.1` (menghapus semua path hardcoded). |
 | **`@tauri-apps/api 2.13.0` & `@tauri-apps/plugin-dialog 2.9.0`** (`apps/desktop`) | MIT / Apache-2.0 | IPC `invoke`, event `listen`, & dialog `open`/`save` langsung via `window.__TAURI_INTERNALS__` | Ditambahkan di hotfix `v0.2.2` (`npm audit`: 0 vulnerabilities). |
 | **TypeScript `^5.7.2` / Vite `6.4.6`** (devDependencies `apps/desktop`) | Apache-2.0 / MIT | Build & UI shell Tahap 1B (tanpa runtime JS eksternal) | Aktif di Tahap 1B (`npm audit`: 0 vulnerabilities). |
-| **dc-render & dc-server** (internal workspace crates) | — | Ekstraksi RTE `f32` & bridge HTTP/JSON `std::net` lokal | Aktif di Tahap 1B; **0 dependensi crate eksternal baru**. |
-| **Open CASCADE Technology (OCCT)** | **LGPL-2.1 + OCCT Exception** | Kernel geometri B-Rep 3D (`native/occt-bridge` via `crates/dc-kernel-ffi`) | **Tahap 3A+ — wajib tautan dinamis (`.dll`/`.so`/`.dylib`), sertakan teks LGPL & instruksi relink.** Estimasi tambahan installer desktop ~45–110 MB per arsitektur (modul selektif). Android fase awal memakai fallback analitik/mesh murni Rust. Belum terpasang lokal. |
+| **dc-solver, dc-render & dc-server** (internal workspace crates) | — | Solver constraint 2D `f64` clean-room, ekstraksi RTE `f32`/`DRFM` biner, & bridge HTTP/JSON `std::net` lokal | Aktif di Tahap 1B–3C-1; **0 dependensi crate eksternal baru**. |
+| **Open CASCADE Technology (OCCT `7.6.3`) + oneTBB** | **LGPL-2.1 + OCCT Exception** (`libtbb`: Apache-2.0) | Kernel geometri B-Rep 3D (`native/occt-bridge` via `crates/dc-kernel-ffi --features occt`) | **Teruji nyata di Tahap 3C-1 (Linux lokal & job CI `occt-bridge-check`) lewat tautan dinamis (`libdraften_occt_bridge.so` → `libTK*.so`).** Build default tetap bebas OCCT. Saat mendistribusikan installer yang mem-bundel OCCT, wajib tautan dinamis (`.dll`/`.so`/`.dylib`) + teks LGPL-2.1 & instruksi relink. Android fase awal memakai fallback analitik/CSG murni Rust. |
 | **Python (embedding opsional / subprocess)** | PSF License | Skrip, plugin, & otomasi pengguna | Tahap 3D; jalankan dengan sandbox izin eksplisit & batas waktu/memori. |
 | **Draften Code-CAD DSL (rencana)** | Clean-room internal | Pemodelan berbasis kode parametrik | Tahap 3D; **clean-room 100%** (hanya mengacu konsep skrip parametrik umum, dilarang menyalin kode/grammar GPL OpenSCAD). |
 | **OS Keychain crate** (mis. `keyring`) | MIT / Apache-2.0 | Penyimpanan aman API key AI opsional | Tahap 9; tanpa hardcode secret. |

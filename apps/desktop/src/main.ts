@@ -10,8 +10,11 @@ import { I18N } from './i18n';
 import { renderIcon } from './icons';
 import { applyThemeToDocument, DARK_THEME, LIGHT_THEME, normalizeThemeTokens } from './themes';
 import type {
+  BooleanKind,
   DisplayUnit,
   DockTab,
+  ExtrudeOp,
+  FeatureNode,
   HatchPattern,
   LayoutMode,
   LineType,
@@ -20,6 +23,7 @@ import type {
   PickHit,
   PrimitiveSpec,
   ProjectionAngle,
+  RevolveAxis,
   RibbonTabId,
   ServerState,
   SketchConstraint2D,
@@ -29,11 +33,17 @@ import type {
   ThemeName,
   ThemeTokens,
   ToolId,
+  TopoRef,
   UiMode,
   ViewPreset,
 } from './types';
 import { formatMm } from './types';
-import { createStarterSketch, SketchEditor, type SketchToolId } from './sketcher';
+import {
+  createEmptyPlaneSketch,
+  createStarterSketch,
+  SketchEditor,
+  type SketchToolId,
+} from './sketcher';
 import { DraftingViewport } from './viewport';
 import { Viewport3D } from './webgl3d';
 
@@ -935,61 +945,111 @@ class DraftenApp {
           `;
           return planePanel + drawPanel + conPanel + actPanel;
         }
+        const parametricPanel = `
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn compact" data-act="open-sketch-mode" type="button" title="${isId ? 'Buka mode Sketsa 2D parametrik' : 'Open parametric 2D Sketch mode'}">
+                ${renderIcon('sketch3d', 'precision', 18)}
+                <span>${isId ? 'Sketsa' : 'Sketch'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="sketch-top-face" type="button" title="${isId ? 'Buat sketsa di atas muka planar solid terpilih/terakhir (TopoRef)' : 'Sketch on picked/top planar face via TopoRef'}">
+                ${renderIcon('faceSketch', 'mono', 18)}
+                <span>${isId ? 'Muka' : 'Face'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="feat-extrude" type="button" title="${isId ? 'Extrude Pad dari profil tertutup sketsa terakhir' : 'Extrude Pad from latest closed sketch loop'}">
+                ${renderIcon('extrude', 'create', 18)}
+                <span>${isId ? 'Ekstrusi' : 'Extrude'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="feat-cut" type="button" title="${isId ? 'Extrude Cut (lubang/potong) ke solid aktif' : 'Extrude Cut into active solid'}">
+                ${renderIcon('cut3d', 'modify', 18)}
+                <span>${isId ? 'Potong' : 'Cut'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="feat-revolve" type="button" title="${isId ? 'Revolve profil tertutup sketsa mengelilingi sumbu' : 'Revolve closed sketch profile around axis'}">
+                ${renderIcon('revolve', 'mono', 18)}
+                <span>Revolve</span>
+              </button>
+              <button class="tool-btn compact ${this.viewportMode === '3d' ? 'active' : ''}" data-act="toggle-vp-3d" type="button" aria-pressed="${this.viewportMode === '3d'}">
+                ${renderIcon('cube', 'precision', 18)}
+                <span>${this.viewportMode === '3d' ? '2D' : '3D'}</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Parametrik 3D' : '3D Parametric'}</div>
+          </div>
+        `;
+        const booleanEdgePanel = `
+          <div class="ribbon-panel">
+            <div class="panel-tools">
+              <button class="tool-btn compact" data-act="bool-union" type="button" title="Boolean Union">
+                ${renderIcon('boolUnion', 'create', 18)}
+                <span>${isId ? 'Gabung' : 'Union'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="bool-subtract" type="button" title="Boolean Subtract">
+                ${renderIcon('boolSubtract', 'mono', 18)}
+                <span>${isId ? 'Kurang' : 'Sub'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="bool-intersect" type="button" title="Boolean Intersect">
+                ${renderIcon('boolIntersect', 'mono', 18)}
+                <span>${isId ? 'Irisan' : 'Inter'}</span>
+              </button>
+              <button class="tool-btn compact" data-act="feat-fillet" type="button" title="${isId ? 'Fillet tepi solid aktif (TopoRef)' : 'Fillet active solid edge (TopoRef)'}">
+                ${renderIcon('fillet', 'modify', 18)}
+                <span>Fillet</span>
+              </button>
+              <button class="tool-btn compact" data-act="feat-chamfer" type="button" title="${isId ? 'Chamfer tepi solid aktif (TopoRef)' : 'Chamfer active solid edge (TopoRef)'}">
+                ${renderIcon('chamfer', 'mono', 18)}
+                <span>Chamfer</span>
+              </button>
+            </div>
+            <div class="panel-label">${isId ? 'Boolean & Tepi' : 'Boolean & Edge'}</div>
+          </div>
+        `;
         const solidsPanel = `
           <div class="ribbon-panel">
             <div class="panel-tools">
-              <button class="tool-btn" data-act="solid-box" type="button">
-                ${renderIcon('extrude', 'create')}
+              <button class="tool-btn compact" data-act="solid-box" type="button">
+                ${renderIcon('cube', 'create', 18)}
                 <span>${isId ? 'Balok' : 'Box'}</span>
               </button>
-              <button class="tool-btn" data-act="solid-cylinder" type="button">
-                ${renderIcon('circle', 'create')}
-                <span>${isId ? 'Silinder' : 'Cylinder'}</span>
+              <button class="tool-btn compact" data-act="solid-cylinder" type="button">
+                ${renderIcon('circle', 'create', 18)}
+                <span>${isId ? 'Sil.' : 'Cyl'}</span>
               </button>
-              <button class="tool-btn" data-act="solid-sphere" type="button">
-                ${renderIcon('ellipse', 'mono')}
-                <span>${isId ? 'Bola' : 'Sphere'}</span>
+              <button class="tool-btn compact" data-act="solid-sphere" type="button">
+                ${renderIcon('ellipse', 'mono', 18)}
+                <span>${isId ? 'Bola' : 'Sph'}</span>
               </button>
-              <button class="tool-btn" data-act="solid-cone" type="button">
-                ${renderIcon('polygon', 'mono')}
-                <span>${isId ? 'Kerucut' : 'Cone'}</span>
-              </button>
-              <button class="tool-btn" data-act="open-sketch-mode" type="button">
-                ${renderIcon('sketch3d', 'precision')}
-                <span>${isId ? 'Sketsa 2D' : '2D Sketch'}</span>
-              </button>
-              <button class="tool-btn ${this.viewportMode === '3d' ? 'active' : ''}" data-act="toggle-vp-3d" type="button">
-                ${renderIcon('iso', 'precision')}
-                <span>${this.viewportMode === '3d' ? (isId ? 'Mode 2D' : '2D Mode') : (isId ? 'Mode 3D' : '3D Mode')}</span>
+              <button class="tool-btn compact" data-act="solid-cone" type="button">
+                ${renderIcon('polygon', 'mono', 18)}
+                <span>${isId ? 'Krc.' : 'Cone'}</span>
               </button>
             </div>
-            <div class="panel-label">${isId ? 'Primitif Solid 3D (DRFM)' : '3D Solid Primitives (DRFM)'}</div>
+            <div class="panel-label">${isId ? 'Primitif Solid' : 'Primitives'}</div>
           </div>
         `;
         const solverPanel = `
           <div class="ribbon-panel">
             <div class="panel-tools">
-              <button class="tool-btn" data-act="solver-under" type="button">
-                ${renderIcon('line', 'mono')}
+              <button class="tool-btn compact" data-act="solver-under" type="button" title="Solver UnderConstrained">
+                ${renderIcon('line', 'mono', 18)}
                 <span>Under</span>
               </button>
-              <button class="tool-btn" data-act="solver-fully" type="button">
-                ${renderIcon('ortho', 'create')}
+              <button class="tool-btn compact" data-act="solver-fully" type="button" title="Solver FullyConstrained">
+                ${renderIcon('ortho', 'create', 18)}
                 <span>Fully</span>
               </button>
-              <button class="tool-btn" data-act="solver-over" type="button">
-                ${renderIcon('dimLinear', 'annotate')}
+              <button class="tool-btn compact" data-act="solver-over" type="button" title="Solver OverConstrained">
+                ${renderIcon('dimLinear', 'annotate', 18)}
                 <span>Over</span>
               </button>
-              <button class="tool-btn" data-act="solver-conflicting" type="button">
-                ${renderIcon('delete', 'danger')}
-                <span>${isId ? 'Konflik' : 'Conflict'}</span>
+              <button class="tool-btn compact" data-act="solver-conflicting" type="button" title="Solver Conflicting">
+                ${renderIcon('delete', 'danger', 18)}
+                <span>${isId ? 'Konflik' : 'Err'}</span>
               </button>
             </div>
-            <div class="panel-label">${isId ? 'Solver Sketsa (f64)' : 'Sketch Solver (f64)'}</div>
+            <div class="panel-label">${isId ? 'Solver (f64)' : 'Solver (f64)'}</div>
           </div>
         `;
-        return solidsPanel + solverPanel + viewPanel;
+        return parametricPanel + booleanEdgePanel + solidsPanel + solverPanel + viewPanel;
       }
       case 'annotate': {
         const isId = this.locale === 'id';
@@ -1198,6 +1258,33 @@ class DraftenApp {
             break;
           case 'open-sketch-mode':
             void this.setViewportMode('sketch');
+            break;
+          case 'sketch-top-face':
+            void this.openFaceSketchMode();
+            break;
+          case 'feat-extrude':
+            void this.addExtrudeFromLatestSketch('pad');
+            break;
+          case 'feat-cut':
+            void this.addExtrudeFromLatestSketch('cut');
+            break;
+          case 'feat-revolve':
+            void this.addRevolveFromLatestSketch();
+            break;
+          case 'bool-union':
+            void this.addBooleanOnLatestSolids('union');
+            break;
+          case 'bool-subtract':
+            void this.addBooleanOnLatestSolids('subtract');
+            break;
+          case 'bool-intersect':
+            void this.addBooleanOnLatestSolids('intersect');
+            break;
+          case 'feat-fillet':
+            void this.addEdgeModifyOnLatestSolid('fillet');
+            break;
+          case 'feat-chamfer':
+            void this.addEdgeModifyOnLatestSolid('chamfer');
             break;
           case 'sk-exit':
             void this.setViewportMode('3d');
@@ -1416,7 +1503,7 @@ class DraftenApp {
     };
 
     const dag = this.state?.document.feature_dag;
-    const dagNodes = Object.values(dag?.nodes ?? {});
+    const dagNodes = this.getOrderedDagNodes();
     const tabsHtml = `
       <div class="dock-tabs" role="tablist">
         <button type="button" class="dock-tab ${this.dockTab === 'objects' ? 'active' : ''}" data-dtab="objects">${isId ? 'Objek' : 'Obj'}<span class="tab-cnt">${entities.length}</span></button>
@@ -1611,6 +1698,21 @@ class DraftenApp {
                       badgeTxt = `DOF:${st.dof}`;
                     }
                     extraBtn = `<div class="mini-form-row"><button type="button" class="mini-secondary-btn" data-fedit-sk="${node.id}" style="flex:1">${isId ? 'Edit Sketsa' : 'Edit Sketch'}</button></div>`;
+                  } else if (node.kind.node_type === 'extrude_feature') {
+                    const opLbl = node.kind.op === 'cut' ? 'Cut' : 'Pad';
+                    desc = `Extrude ${opLbl} · ${node.kind.depth_mm.toFixed(1)} mm (loop #${node.kind.loop_index})`;
+                    extraBtn = `<div class="mini-form-row"><button type="button" class="mini-secondary-btn" data-fbump-ext="${node.id}" style="flex:1">${isId ? '+5 mm Kedalaman' : '+5 mm Depth'}</button></div>`;
+                  } else if (node.kind.node_type === 'revolve_feature') {
+                    const deg = ((node.kind.angle_rad * 180) / Math.PI).toFixed(0);
+                    desc = `Revolve · ${deg}° (${node.kind.axis.axis_type})`;
+                  } else if (node.kind.node_type === 'boolean_feature') {
+                    desc = `Boolean ${node.kind.kind.toUpperCase()}`;
+                  } else if (node.kind.node_type === 'edge_modify_feature') {
+                    const sp = node.kind.spec;
+                    desc =
+                      sp.modify_type === 'fillet'
+                        ? `Fillet R${sp.radius_mm.toFixed(1)} mm`
+                        : `Chamfer ${sp.distance_mm.toFixed(1)} mm`;
                   }
                   return `
                     <div class="layer-card">
@@ -1735,6 +1837,12 @@ class DraftenApp {
       btn.addEventListener('click', () => {
         const id = btn.dataset.fbump;
         if (id) void this.bumpSolidDimension(id);
+      });
+    });
+    left.querySelectorAll<HTMLButtonElement>('[data-fbump-ext]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.fbumpExt;
+        if (id) void this.bumpExtrudeDepth(id);
       });
     });
     left.querySelectorAll<HTMLButtonElement>('[data-fedit-sk]').forEach((btn) => {
@@ -2386,30 +2494,376 @@ class DraftenApp {
     }
   }
 
-  private setSketchPlaneFromPickedFace(): void {
-    if (!this.sketchEditor) return;
-    if (!this.lastPickHit) {
-      this.logMessage('Pilih muka solid di mode 3D terlebih dahulu untuk bidang TopoRef.');
-      return;
+  private getOrderedDagNodes(): FeatureNode[] {
+    const dag = this.state?.document.feature_dag;
+    if (!dag) return [];
+    const ids = dag.order.length > 0 ? dag.order : Object.keys(dag.nodes);
+    return ids.map((id) => dag.nodes[id]).filter((n): n is FeatureNode => Boolean(n));
+  }
+
+  private getActiveSolidNodes(): FeatureNode[] {
+    const nodes = this.getOrderedDagNodes();
+    const consumed = new Set<string>();
+    for (const n of nodes) {
+      const k = n.kind;
+      if (k.node_type === 'extrude_feature' && k.target_solid) {
+        consumed.add(k.target_solid);
+      } else if (k.node_type === 'boolean_feature') {
+        consumed.add(k.base_solid);
+        consumed.add(k.tool_solid);
+      } else if (k.node_type === 'edge_modify_feature') {
+        consumed.add(k.target_solid);
+      }
     }
-    const plane: SketchPlane = {
+    return nodes.filter((n) => {
+      if (!n.visible || consumed.has(n.id)) return false;
+      const t = n.kind.node_type;
+      return (
+        t === 'solid_primitive' ||
+        t === 'extrude_feature' ||
+        t === 'revolve_feature' ||
+        t === 'boolean_feature' ||
+        t === 'edge_modify_feature'
+      );
+    });
+  }
+
+  private findLatestSketchNode(): FeatureNode | null {
+    const nodes = this.getOrderedDagNodes();
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const n = nodes[i];
+      if (n.kind.node_type === 'sketch_feature' && (n.kind.sketch.closed_loops?.length ?? 0) > 0) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  private buildPlaneFromPickHit(hit: PickHit): SketchPlane | null {
+    if (!hit.topo_ref) return null;
+    const orig = hit.face_origin_mm ?? hit.hit_point_rte;
+    return {
       plane_type: 'planar_face',
-      target: {
-        feature_id: '00000000-0000-0000-0000-000000000000',
-        kind: 'face',
-        role: 'side_face',
-        local_index: this.lastPickHit.face_id,
-        signature_hash: this.lastPickHit.face_id,
-      },
-      origin_mm: {
-        x: this.lastPickHit.hit_point_rte[0],
-        y: this.lastPickHit.hit_point_rte[1],
-        z: this.lastPickHit.hit_point_rte[2],
-      },
+      target: hit.topo_ref,
+      origin_mm: { x: orig[0], y: orig[1], z: orig[2] },
+      normal: hit.normal ?? [0, 0, 1],
+    };
+  }
+
+  private resolveFallbackTopCapPlane(): SketchPlane | null {
+    const active = this.getActiveSolidNodes();
+    if (active.length === 0) return null;
+    const targetNode = active[active.length - 1];
+    let ox = 0;
+    let oy = 0;
+    let topZ = 18;
+    if (targetNode.kind.node_type === 'solid_primitive') {
+      ox = targetNode.kind.origin_mm.x;
+      oy = targetNode.kind.origin_mm.y;
+      const p = targetNode.kind.primitive;
+      const h =
+        p.shape === 'box' || p.shape === 'cylinder' || p.shape === 'cone'
+          ? p.height_mm
+          : p.radius_mm * 2;
+      topZ = targetNode.kind.origin_mm.z + h;
+    } else if (targetNode.kind.node_type === 'extrude_feature') {
+      topZ = targetNode.kind.depth_mm;
+    }
+    const target: TopoRef = {
+      feature_id: targetNode.id,
+      kind: 'face',
+      role: 'top_cap',
+      local_index: 1,
+      signature_hash: 0,
+    };
+    return {
+      plane_type: 'planar_face',
+      target,
+      origin_mm: { x: ox, y: oy, z: topZ },
       normal: [0, 0, 1],
     };
+  }
+
+  private setSketchPlaneFromPickedFace(): void {
+    if (!this.sketchEditor) return;
+    const fromPick = this.lastPickHit ? this.buildPlaneFromPickHit(this.lastPickHit) : null;
+    const plane = fromPick ?? this.resolveFallbackTopCapPlane();
+    if (!plane || plane.plane_type !== 'planar_face') {
+      this.logMessage(
+        this.locale === 'id'
+          ? 'Pilih muka solid di mode 3D terlebih dahulu untuk bidang TopoRef.'
+          : 'Pick a 3D solid face first for TopoRef sketch plane.',
+      );
+      return;
+    }
     this.sketchEditor.setPlane(plane);
-    this.logMessage(`Sketch plane → Picked Face #${this.lastPickHit.face_id}`);
+    this.refreshRibbon();
+    this.updateViewportHud();
+    this.logMessage(
+      `Sketch plane → PlanarFace TopoRef (${plane.target.role} #${plane.target.local_index}, z=${plane.origin_mm.z.toFixed(1)} mm)`,
+    );
+  }
+
+  private async openFaceSketchMode(): Promise<void> {
+    if (!this.sketchEditor) return;
+    let plane = this.lastPickHit ? this.buildPlaneFromPickHit(this.lastPickHit) : null;
+    if (!plane) {
+      try {
+        const res = await draftenApi.pick3d([0, 0, 500], [0, 0, -1]);
+        if (res.hit) {
+          this.lastPickHit = res.hit;
+          plane = this.buildPlaneFromPickHit(res.hit);
+        }
+      } catch {
+        /* fallback below */
+      }
+    }
+    if (!plane) {
+      plane = this.resolveFallbackTopCapPlane();
+    }
+    if (!plane || plane.plane_type !== 'planar_face') {
+      this.logMessage(
+        this.locale === 'id'
+          ? 'Buat solid 3D terlebih dahulu sebelum membuat sketsa di atas muka.'
+          : 'Create a 3D solid first before sketching on a face.',
+      );
+      return;
+    }
+    this.sketchEditor.loadSketch(createEmptyPlaneSketch(plane), null);
+    this.sketchEditor.setTool('circle');
+    await this.setViewportMode('sketch');
+    this.logMessage(
+      `PlanarFace Sketch (${plane.target.role} @ z=${plane.origin_mm.z.toFixed(1)} mm) — gambar profil lalu Simpan DAG`,
+    );
+  }
+
+  private async addExtrudeFromLatestSketch(
+    op: ExtrudeOp,
+    depthOverrideMm?: number,
+    source = 'ui',
+  ): Promise<void> {
+    if (this.viewportMode === 'sketch' && this.sketchEditor) {
+      const loops =
+        this.sketchEditor.lastReport?.closed_loops ?? this.sketchEditor.sketch.closed_loops ?? [];
+      if (loops.length > 0 && !this.sketchEditor.editingFeatureId) {
+        await this.saveCurrentSketchToDag();
+      }
+    }
+    const skNode = this.findLatestSketchNode();
+    if (!skNode || skNode.kind.node_type !== 'sketch_feature') {
+      this.logMessage(
+        this.locale === 'id'
+          ? 'Simpan Sketsa 2D dengan profil tertutup terlebih dahulu sebelum Extrude.'
+          : 'Save a 2D Sketch with at least one closed loop before Extrude.',
+      );
+      return;
+    }
+
+    const activeSolids = this.getActiveSolidNodes();
+    const skPlane = skNode.kind.sketch.plane;
+    let targetSolid: string | null = null;
+    if (op === 'cut') {
+      if (skPlane.plane_type === 'planar_face') {
+        const ownerId = skPlane.target.feature_id;
+        const matchOwner = activeSolids.find((s) => s.id === ownerId);
+        targetSolid = matchOwner ? matchOwner.id : (activeSolids[activeSolids.length - 1]?.id ?? null);
+      } else {
+        targetSolid = activeSolids[activeSolids.length - 1]?.id ?? null;
+      }
+      if (!targetSolid) {
+        this.logMessage(
+          this.locale === 'id'
+            ? 'Extrude Cut membutuhkan solid aktif sebagai target pemotongan.'
+            : 'Extrude Cut requires an active target solid.',
+        );
+        return;
+      }
+    }
+
+    const depthMm = depthOverrideMm ?? (op === 'cut' ? 20 : 18);
+    const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+    const name = op === 'cut' ? `Cut ${count + 1}` : `Extrude ${count + 1}`;
+    try {
+      const next = await draftenApi.addExtrudeFeature(
+        {
+          name,
+          sketch_node: skNode.id,
+          loop_index: 0,
+          depth_mm: depthMm,
+          op,
+          target_solid: targetSolid,
+          color: [88, 138, 206, 255],
+        },
+        source,
+      );
+      this.dockTab = 'features';
+      this.applyServerState(next);
+      await this.setViewportMode('3d');
+      this.logMessage(`+ ${name} (${depthMm.toFixed(1)} mm) via CommandBus (DRFM)`);
+    } catch (err) {
+      this.logMessage(`Extrude error: ${String(err)}`);
+    }
+  }
+
+  private async addRevolveFromLatestSketch(angleDeg = 360, source = 'ui'): Promise<void> {
+    if (this.viewportMode === 'sketch' && this.sketchEditor) {
+      const loops =
+        this.sketchEditor.lastReport?.closed_loops ?? this.sketchEditor.sketch.closed_loops ?? [];
+      if (loops.length > 0 && !this.sketchEditor.editingFeatureId) {
+        await this.saveCurrentSketchToDag();
+      }
+    }
+    const skNode = this.findLatestSketchNode();
+    if (!skNode || skNode.kind.node_type !== 'sketch_feature') {
+      this.logMessage(
+        this.locale === 'id'
+          ? 'Simpan Sketsa 2D dengan profil tertutup terlebih dahulu sebelum Revolve.'
+          : 'Save a 2D Sketch with a closed profile before Revolve.',
+      );
+      return;
+    }
+    const pts = skNode.kind.sketch.points;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const p of pts) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+    }
+    // Also check circle extents so centered circles do not intersect the revolution axis
+    for (const c of skNode.kind.sketch.circles) {
+      const cp = pts.find((p) => p.id === c.center);
+      if (cp) {
+        minX = Math.min(minX, cp.x - c.radius_mm);
+        maxX = Math.max(maxX, cp.x + c.radius_mm);
+      }
+    }
+    const axis: RevolveAxis =
+      minX <= 0.1 && maxX >= -0.1
+        ? {
+            axis_type: 'custom',
+            origin_mm: { x: (Number.isFinite(minX) ? minX : -30) - 12, y: 0, z: 0 },
+            direction: [0, 1, 0],
+          }
+        : { axis_type: 'sketch_y' };
+
+    const angleRad = (Math.max(5, Math.min(360, angleDeg)) * Math.PI) / 180;
+    const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+    const name = `Revolve ${count + 1}`;
+    try {
+      const next = await draftenApi.addRevolveFeature(
+        {
+          name,
+          sketch_node: skNode.id,
+          loop_index: 0,
+          axis,
+          angle_rad: angleRad,
+          color: [72, 152, 186, 255],
+        },
+        source,
+      );
+      this.dockTab = 'features';
+      this.applyServerState(next);
+      await this.setViewportMode('3d');
+      this.logMessage(`+ ${name} (${angleDeg}°) via CommandBus (DRFM)`);
+    } catch (err) {
+      this.logMessage(`Revolve error: ${String(err)}`);
+    }
+  }
+
+  private async addBooleanOnLatestSolids(kind: BooleanKind, source = 'ui'): Promise<void> {
+    const active = this.getActiveSolidNodes();
+    if (active.length < 2) {
+      this.logMessage(
+        this.locale === 'id'
+          ? 'Boolean membutuhkan minimal 2 body solid aktif di pohon Fitur.'
+          : 'Boolean operation requires at least 2 active solid bodies.',
+      );
+      return;
+    }
+    const base = active[active.length - 2];
+    const tool = active[active.length - 1];
+    const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+    const label =
+      kind === 'union' ? 'Union' : kind === 'subtract' ? 'Subtract' : 'Intersect';
+    try {
+      const next = await draftenApi.addBooleanFeature(
+        {
+          name: `${label} ${count + 1}`,
+          kind,
+          base_solid: base.id,
+          tool_solid: tool.id,
+        },
+        source,
+      );
+      this.dockTab = 'features';
+      this.applyServerState(next);
+      await this.setViewportMode('3d');
+      this.logMessage(`+ Boolean ${label} (${base.name} ∘ ${tool.name}) via CommandBus`);
+    } catch (err) {
+      this.logMessage(`Boolean error: ${String(err)}`);
+    }
+  }
+
+  private async addEdgeModifyOnLatestSolid(
+    mode: 'fillet' | 'chamfer',
+    sizeMm = 3.0,
+    source = 'ui',
+  ): Promise<void> {
+    const active = this.getActiveSolidNodes();
+    if (active.length === 0) {
+      this.logMessage(
+        this.locale === 'id'
+          ? 'Tambahkan solid bertepi tajam terlebih dahulu sebelum Fillet/Chamfer.'
+          : 'Create a sharp-edged solid first before Fillet/Chamfer.',
+      );
+      return;
+    }
+    const target = active[active.length - 1];
+    const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+    const name =
+      mode === 'fillet'
+        ? `Fillet R${sizeMm.toFixed(1)} (${count + 1})`
+        : `Chamfer ${sizeMm.toFixed(1)} (${count + 1})`;
+    const edgeRef: TopoRef = {
+      feature_id: target.id,
+      kind: 'edge',
+      role: 'corner_edge',
+      local_index: 0,
+      signature_hash: 0,
+    };
+    try {
+      const next = await draftenApi.addEdgeModifyFeature(
+        {
+          name,
+          target_solid: target.id,
+          target_edges: [edgeRef],
+          spec:
+            mode === 'fillet'
+              ? { modify_type: 'fillet', radius_mm: sizeMm, segments: 10 }
+              : { modify_type: 'chamfer', distance_mm: sizeMm },
+        },
+        source,
+      );
+      this.dockTab = 'features';
+      this.applyServerState(next);
+      await this.setViewportMode('3d');
+      this.logMessage(`+ ${name} via CommandBus (TopoRef Anti-TNP)`);
+    } catch (err) {
+      this.logMessage(`${mode} error: ${String(err)}`);
+    }
+  }
+
+  private async bumpExtrudeDepth(id: string): Promise<void> {
+    const node = this.state?.document.feature_dag?.nodes[id];
+    if (!node || node.kind.node_type !== 'extrude_feature') return;
+    try {
+      const next = await draftenApi.updateExtrudeFeature(id, node.kind.depth_mm + 5);
+      this.applyServerState(next);
+      await this.syncMesh3dBinary();
+      this.logMessage(`DAG incremental extrude update: ${node.name}`);
+    } catch (err) {
+      this.logMessage(`Error: ${String(err)}`);
+    }
   }
 
   private async saveCurrentSketchToDag(): Promise<void> {
@@ -3293,6 +3747,84 @@ class DraftenApp {
         );
         this.applyServerState(next);
         this.logMessage(`Title block → ${parts[2]} Rev ${parts[3]}`);
+        return;
+      }
+      if (cmd === 'box' && parts.length >= 5) {
+        const c = parts[1].split(',').map(Number);
+        const w = Number(parts[2]);
+        const d = Number(parts[3]);
+        const h = Number(parts[4]);
+        if (c.length === 3 && c.every(Number.isFinite) && w > 0 && d > 0 && h > 0) {
+          const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+          const next = await draftenApi.addSolidPrimitive(
+            `Box ${count + 1}`,
+            { shape: 'box', width_mm: w, depth_mm: d, height_mm: h },
+            { x: c[0], y: c[1], z: c[2] },
+            [88, 138, 206, 255],
+            'cli',
+          );
+          this.dockTab = 'features';
+          this.applyServerState(next);
+          await this.setViewportMode('3d');
+          this.logMessage(`+ 3D Box ${w}×${d}×${h} mm via CLI`);
+          return;
+        }
+      }
+      if (cmd === 'cyl' && parts.length >= 4) {
+        const c = parts[1].split(',').map(Number);
+        const r = Number(parts[2]);
+        const h = Number(parts[3]);
+        if (c.length === 3 && c.every(Number.isFinite) && r > 0 && h > 0) {
+          const count = Object.keys(this.state?.document.feature_dag?.nodes ?? {}).length;
+          const next = await draftenApi.addSolidPrimitive(
+            `Cylinder ${count + 1}`,
+            { shape: 'cylinder', radius_mm: r, height_mm: h, segments: 32 },
+            { x: c[0], y: c[1], z: c[2] },
+            [66, 165, 138, 255],
+            'cli',
+          );
+          this.dockTab = 'features';
+          this.applyServerState(next);
+          await this.setViewportMode('3d');
+          this.logMessage(`+ 3D Cylinder R=${r} H=${h} mm via CLI`);
+          return;
+        }
+      }
+      if (cmd === 'extrude' || cmd === 'pad' || cmd === 'ekstrusi') {
+        const depth = parts[1] !== undefined && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 18;
+        await this.addExtrudeFromLatestSketch('pad', depth, 'cli');
+        return;
+      }
+      if (cmd === 'cut' || cmd === 'potong') {
+        const depth = parts[1] !== undefined && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 20;
+        await this.addExtrudeFromLatestSketch('cut', depth, 'cli');
+        return;
+      }
+      if (cmd === 'revolve') {
+        const deg = parts[1] !== undefined && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 360;
+        await this.addRevolveFromLatestSketch(deg, 'cli');
+        return;
+      }
+      if (cmd === 'union' || cmd === 'gabung') {
+        await this.addBooleanOnLatestSolids('union', 'cli');
+        return;
+      }
+      if (cmd === 'subtract' || cmd === 'kurang') {
+        await this.addBooleanOnLatestSolids('subtract', 'cli');
+        return;
+      }
+      if (cmd === 'intersect' || cmd === 'irisan') {
+        await this.addBooleanOnLatestSolids('intersect', 'cli');
+        return;
+      }
+      if (cmd === 'fillet3d') {
+        const r = parts[1] !== undefined && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 3;
+        await this.addEdgeModifyOnLatestSolid('fillet', r, 'cli');
+        return;
+      }
+      if (cmd === 'chamfer3d') {
+        const d = parts[1] !== undefined && Number.isFinite(Number(parts[1])) ? Number(parts[1]) : 3;
+        await this.addEdgeModifyOnLatestSolid('chamfer', d, 'cli');
         return;
       }
       if (cmd === 'osnap') {

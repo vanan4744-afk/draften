@@ -3,7 +3,10 @@
 //! Operates directly on `f32` origin-relative [`BinaryMeshPacket`] triangles with
 //! `f64` Möller–Trumbore intersection math for numerical robustness.
 
+use crate::mesh_packet::build_packet_from_bodies;
 use crate::BinaryMeshPacket;
+use dc_doc::{Document, TopoRef};
+use dc_kernel_ffi::{evaluate_dag_solids, GeometryKernel, KernelError, TessellationCache};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -91,12 +94,22 @@ impl Aabb {
     }
 }
 
+fn default_up_normal() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PickHit {
     pub triangle_index: u32,
     pub face_id: u32,
     pub distance_mm: f64,
     pub hit_point_rte: [f64; 3],
+    #[serde(default = "default_up_normal")]
+    pub normal: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topo_ref: Option<TopoRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face_origin_mm: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone)]
@@ -216,6 +229,13 @@ impl MeshBvh {
                     if let Some(t) = moller_trumbore(origin, dir, tri.v0, tri.v1, tri.v2) {
                         if t >= 0.0 && t < best_t {
                             best_t = t;
+                            let n_raw = cross(sub(tri.v1, tri.v0), sub(tri.v2, tri.v0));
+                            let nl = dot(n_raw, n_raw).sqrt();
+                            let normal = if nl > 1e-12 {
+                                [n_raw[0] / nl, n_raw[1] / nl, n_raw[2] / nl]
+                            } else {
+                                [0.0, 0.0, 1.0]
+                            };
                             best = Some(PickHit {
                                 triangle_index: tri.tri_idx,
                                 face_id: tri.face_id,
@@ -225,6 +245,9 @@ impl MeshBvh {
                                     origin[1] + dir[1] * t,
                                     origin[2] + dir[2] * t,
                                 ],
+                                normal,
+                                topo_ref: None,
+                                face_origin_mm: None,
                             });
                         }
                     }
@@ -236,6 +259,52 @@ impl MeshBvh {
         }
         best
     }
+}
+
+/// Evaluate active DAG bodies, cast an RTE 3D ray via [`MeshBvh`], and attach the exact
+/// persistent [`TopoRef`] and planar face origin (`mm`) to the returned [`PickHit`].
+pub fn pick_scene_ray(
+    doc: &Document,
+    kernel: &dyn GeometryKernel,
+    cache: &TessellationCache,
+    deflection_mm: f64,
+    origin: [f64; 3],
+    direction: [f64; 3],
+) -> Result<Option<PickHit>, KernelError> {
+    let eval = evaluate_dag_solids(&doc.feature_dag, kernel)?;
+    let packet = build_packet_from_bodies(
+        &eval.active_bodies,
+        doc.origin,
+        kernel,
+        cache,
+        deflection_mm,
+    )?;
+    let bvh = MeshBvh::build(&packet);
+    let Some(mut hit) = bvh.pick_ray(origin, direction) else {
+        return Ok(None);
+    };
+
+    for solid in &eval.active_bodies {
+        if let Some(pf) = solid
+            .planar_faces
+            .iter()
+            .find(|pf| pf.topo_ref.gpu_face_id() == hit.face_id)
+        {
+            hit.topo_ref = Some(pf.topo_ref.clone());
+            hit.face_origin_mm = Some(pf.origin_mm);
+            hit.normal = pf.normal;
+            break;
+        }
+        if let Some(tr) = solid
+            .topo_refs
+            .iter()
+            .find(|tr| tr.gpu_face_id() == hit.face_id)
+        {
+            hit.topo_ref = Some(tr.clone());
+            break;
+        }
+    }
+    Ok(Some(hit))
 }
 
 fn read_pos(packet: &BinaryMeshPacket, vertex_idx: usize) -> [f64; 3] {

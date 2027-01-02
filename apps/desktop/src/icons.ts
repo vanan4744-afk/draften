@@ -128,6 +128,18 @@ export const ICON_PATHS: Record<string, string> = {
     '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   unlock:
     '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 7.6-1.6"/>',
+  cut3d:
+    '<rect x="4" y="9" width="16" height="11" rx="1"/><ellipse cx="12" cy="9" rx="4.2" ry="2"/><path d="M12 3v7M9.5 7.5L12 10l2.5-2.5"/>',
+  revolve:
+    '<line x1="6" y1="3" x2="6" y2="21" stroke-dasharray="2.5 2"/><rect x="11" y="7" width="7" height="10" rx="1"/><path d="M9 5.5a6.5 3 0 1 1 0 13"/>',
+  faceSketch:
+    '<polygon points="12,3.5 20,8 12,12.5 4,8"/><path d="M4 8v8l8 4.5 8-4.5V8"/><circle cx="12" cy="8" r="2.2"/>',
+  boolUnion:
+    '<circle cx="9.2" cy="12" r="5.5"/><circle cx="14.8" cy="12" r="5.5"/>',
+  boolSubtract:
+    '<circle cx="9.2" cy="12" r="5.5"/><circle cx="14.8" cy="12" r="5.5" stroke-dasharray="2.4 2"/>',
+  boolIntersect:
+    '<circle cx="9.2" cy="12" r="5.5" stroke-dasharray="2 2"/><circle cx="14.8" cy="12" r="5.5" stroke-dasharray="2 2"/><path d="M12 7.3a5.5 5.5 0 0 1 0 9.4 5.5 5.5 0 0 1 0-9.4z"/>',
 };
 
 export function renderIcon(name: keyof typeof ICON_PATHS, role: IconRole = 'mono', size = 20): string {

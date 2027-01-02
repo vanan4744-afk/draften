@@ -12,8 +12,10 @@ occt = []
 [dependencies]
 dc-math.workspace = true
 dc-doc.workspace = true
+dc-solver.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [lints.rust]
 unsafe_code = "warn"

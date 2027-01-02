@@ -285,8 +285,10 @@ version = "0.2.2"
 dependencies = [
  "dc-doc",
  "dc-math",
+ "dc-solver",
  "serde",
  "thiserror 2.0.27",
+ "uuid",
 ]
 
 [[package]]

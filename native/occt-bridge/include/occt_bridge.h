@@ -79,6 +79,69 @@ DC_OCCT_API int32_t dc_occt_make_cone(
     DcOcctShape** out_shape
 );
 
+/* Stage 3C-1: Extrude a planar 2D polygon or exact circle along +normal * depth_mm. */
+DC_OCCT_API int32_t dc_occt_extrude_profile(
+    const double* uv_pairs,
+    size_t point_count,
+    int32_t is_circle,
+    double circle_cx,
+    double circle_cy,
+    double circle_radius_mm,
+    const double plane_origin[3],
+    const double u_axis[3],
+    const double v_axis[3],
+    const double normal[3],
+    double depth_mm,
+    DcOcctShape** out_shape
+);
+
+/* Stage 3C-1: Revolve a planar 2D polygon or exact circle around a 3D axis. */
+DC_OCCT_API int32_t dc_occt_revolve_profile(
+    const double* uv_pairs,
+    size_t point_count,
+    int32_t is_circle,
+    double circle_cx,
+    double circle_cy,
+    double circle_radius_mm,
+    const double plane_origin[3],
+    const double u_axis[3],
+    const double v_axis[3],
+    const double axis_origin[3],
+    const double axis_dir[3],
+    double angle_rad,
+    DcOcctShape** out_shape
+);
+
+/* Stage 3C-1: Solid Boolean operation (0 = Union, 1 = Subtract, 2 = Intersect) with BRepTools_History counts. */
+DC_OCCT_API int32_t dc_occt_boolean(
+    int32_t op_kind,
+    const DcOcctShape* base_shape,
+    const DcOcctShape* tool_shape,
+    DcOcctShape** out_shape,
+    uint32_t* out_modified_faces,
+    uint32_t* out_deleted_faces
+);
+
+/* Stage 3C-1: Constant-radius Fillet on edges matched by 3D midpoints, tracking BRepTools_History generated faces. */
+DC_OCCT_API int32_t dc_occt_fillet_edges(
+    const DcOcctShape* base_shape,
+    const double* edge_midpoints_xyz,
+    size_t edge_count,
+    double radius_mm,
+    DcOcctShape** out_shape,
+    uint32_t* out_generated_faces
+);
+
+/* Stage 3C-1: Symmetric Chamfer on edges matched by 3D midpoints, tracking BRepTools_History generated faces. */
+DC_OCCT_API int32_t dc_occt_chamfer_edges(
+    const DcOcctShape* base_shape,
+    const double* edge_midpoints_xyz,
+    size_t edge_count,
+    double distance_mm,
+    DcOcctShape** out_shape,
+    uint32_t* out_generated_faces
+);
+
 DC_OCCT_API int32_t dc_occt_check_brep(const DcOcctShape* shape, int32_t* out_valid);
 
 DC_OCCT_API int32_t dc_occt_mass_properties(

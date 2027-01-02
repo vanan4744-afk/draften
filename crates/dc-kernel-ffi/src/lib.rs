@@ -8,12 +8,16 @@
 #![cfg_attr(not(feature = "occt"), forbid(unsafe_code))]
 
 pub mod analytical;
+pub mod csg;
+pub mod eval;
 #[cfg(feature = "occt")]
 pub mod ffi;
 
 pub use analytical::{compute_mesh_properties, verify_manifold, AnalyticalKernel, ManifoldReport};
+pub use csg::{CsgPoly, CsgSolid, PlanarFaceDef, SolidEdgeDef};
+pub use eval::{evaluate_dag_solids, resolve_sketch_plane, sample_sketch_loop, DagEvalOutput};
 
-use dc_doc::{FeatureNodeId, HistoryMapping, PrimitiveSpec, TopoRef};
+use dc_doc::{BooleanKind, EdgeModifySpec, FeatureNodeId, HistoryMapping, PrimitiveSpec, TopoRef};
 use dc_math::Point3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -43,16 +47,60 @@ pub struct MassProperties {
     pub euler_characteristic: i64,
 }
 
-/// Solid handle carrying persistent `TopoRef` metadata & history mapping.
+/// Resolved world-space orthonormal right-handed sketch plane (`u_axis × v_axis = normal`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedPlane {
+    pub origin_mm: [f64; 3],
+    pub u_axis: [f64; 3],
+    pub v_axis: [f64; 3],
+    pub normal: [f64; 3],
+}
+
+/// Constructive history recipe carried on [`SolidData`] so both `AnalyticalKernel`
+/// and `OcctKernel` (`--features occt`) can evaluate arbitrary parametric DAG chains.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SolidRecipe {
+    Primitive(PrimitiveSpec),
+    Extrude {
+        profile_2d: Vec<(f64, f64)>,
+        circle_hint: Option<([f64; 2], f64)>,
+        plane: ResolvedPlane,
+        depth_mm: f64,
+    },
+    Revolve {
+        profile_2d: Vec<(f64, f64)>,
+        circle_hint: Option<([f64; 2], f64)>,
+        plane: ResolvedPlane,
+        axis_origin: [f64; 3],
+        axis_dir: [f64; 3],
+        angle_rad: f64,
+    },
+    Boolean {
+        kind: BooleanKind,
+        base: Box<SolidData>,
+        tool: Box<SolidData>,
+    },
+    EdgeModify {
+        base: Box<SolidData>,
+        edges: Vec<SolidEdgeDef>,
+        spec: EdgeModifySpec,
+    },
+}
+
+/// Solid handle carrying persistent `TopoRef` metadata, planar faces, sharp edges, & history mapping.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolidData {
     pub feature_id: FeatureNodeId,
     pub spec: PrimitiveSpec,
+    pub recipe: SolidRecipe,
     pub origin_mm: Point3,
     pub color: [u8; 4],
     pub shape_hash: u64,
     pub topo_refs: Vec<TopoRef>,
+    pub planar_faces: Vec<PlanarFaceDef>,
+    pub sharp_edges: Vec<SolidEdgeDef>,
     pub history: HistoryMapping,
+    pub csg_cache: Option<CsgSolid>,
 }
 
 /// World-space `f64` triangle + sharp-edge mesh emitted by a [`GeometryKernel`].
@@ -96,9 +144,78 @@ pub trait GeometryKernel: Send + Sync {
         previous_refs: Option<&[TopoRef]>,
     ) -> Result<SolidData, KernelError>;
 
+    fn extrude_loop(
+        &self,
+        feature_id: FeatureNodeId,
+        profile_2d: &[(f64, f64)],
+        circle_hint: Option<([f64; 2], f64)>,
+        plane: &ResolvedPlane,
+        depth_mm: f64,
+        color: [u8; 4],
+    ) -> Result<SolidData, KernelError>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn revolve_loop(
+        &self,
+        feature_id: FeatureNodeId,
+        profile_2d: &[(f64, f64)],
+        circle_hint: Option<([f64; 2], f64)>,
+        plane: &ResolvedPlane,
+        axis_origin: [f64; 3],
+        axis_dir: [f64; 3],
+        angle_rad: f64,
+        color: [u8; 4],
+    ) -> Result<SolidData, KernelError>;
+
+    fn boolean_op(
+        &self,
+        feature_id: FeatureNodeId,
+        kind: BooleanKind,
+        base: &SolidData,
+        tool: &SolidData,
+        color: [u8; 4],
+    ) -> Result<SolidData, KernelError>;
+
+    fn modify_edges(
+        &self,
+        feature_id: FeatureNodeId,
+        base: &SolidData,
+        target_edges: &[TopoRef],
+        spec: &EdgeModifySpec,
+        color: [u8; 4],
+    ) -> Result<SolidData, KernelError>;
+
     fn mass_properties(&self, solid: &SolidData) -> Result<MassProperties, KernelError>;
 
     fn tessellate(&self, solid: &SolidData, deflection_mm: f64) -> Result<SolidMesh, KernelError>;
+}
+
+/// Deterministic FNV-1a 64-bit hash helper for parametric feature keys.
+pub(crate) struct Fnv64(u64);
+
+impl Fnv64 {
+    pub(crate) fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    pub(crate) fn mix_bytes(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= u64::from(b);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    pub(crate) fn mix_f64(&mut self, v: f64) {
+        self.mix_bytes(&v.to_bits().to_le_bytes());
+    }
+
+    pub(crate) fn mix_u64(&mut self, v: u64) {
+        self.mix_bytes(&v.to_le_bytes());
+    }
+
+    pub(crate) fn finish(self) -> u64 {
+        self.0
+    }
 }
 
 /// Thread-safe tessellation cache keyed by deterministic shape hash (`(shape_hash, feature_id)`).

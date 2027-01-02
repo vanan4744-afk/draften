@@ -2,9 +2,9 @@
 
 use chrono::{DateTime, Utc};
 use dc_doc::{
-    BlockDef, BlockId, ColorRgba, EntityId, EntityKind, FeatureNodeId, LayerId, LayoutMode,
-    LineType, PaperLayout, PaperOrientation, PaperSize, PrimitiveSpec, ProjectionAngle,
-    RationaleNote, SketchData,
+    BlockDef, BlockId, BooleanKind, ColorRgba, EdgeModifySpec, EntityId, EntityKind, ExtrudeOp,
+    FeatureNodeId, LayerId, LayoutMode, LineType, PaperLayout, PaperOrientation, PaperSize,
+    PrimitiveSpec, ProjectionAngle, RationaleNote, RevolveAxis, SketchData, TopoRef,
 };
 use dc_math::{DisplayUnit, FloatingOrigin, Point2, Point3};
 use serde::{Deserialize, Serialize};
@@ -224,6 +224,68 @@ pub enum CommandPayload {
         id: FeatureNodeId,
         sketch: SketchData,
     },
+    AddExtrudeFeature {
+        #[serde(default = "FeatureNodeId::new")]
+        id: FeatureNodeId,
+        name: String,
+        sketch_node: FeatureNodeId,
+        #[serde(default)]
+        loop_index: usize,
+        depth_mm: f64,
+        #[serde(default)]
+        op: ExtrudeOp,
+        #[serde(default)]
+        target_solid: Option<FeatureNodeId>,
+        #[serde(default = "default_solid_color")]
+        color: [u8; 4],
+        #[serde(default)]
+        depends_on: Vec<FeatureNodeId>,
+    },
+    UpdateExtrudeFeature {
+        id: FeatureNodeId,
+        depth_mm: f64,
+    },
+    AddRevolveFeature {
+        #[serde(default = "FeatureNodeId::new")]
+        id: FeatureNodeId,
+        name: String,
+        sketch_node: FeatureNodeId,
+        #[serde(default)]
+        loop_index: usize,
+        #[serde(default)]
+        axis: RevolveAxis,
+        #[serde(default = "default_revolve_angle")]
+        angle_rad: f64,
+        #[serde(default = "default_solid_color")]
+        color: [u8; 4],
+        #[serde(default)]
+        depends_on: Vec<FeatureNodeId>,
+    },
+    AddBooleanFeature {
+        #[serde(default = "FeatureNodeId::new")]
+        id: FeatureNodeId,
+        name: String,
+        kind: BooleanKind,
+        base_solid: FeatureNodeId,
+        tool_solid: FeatureNodeId,
+        #[serde(default = "default_solid_color")]
+        color: [u8; 4],
+        #[serde(default)]
+        depends_on: Vec<FeatureNodeId>,
+    },
+    AddEdgeModifyFeature {
+        #[serde(default = "FeatureNodeId::new")]
+        id: FeatureNodeId,
+        name: String,
+        target_solid: FeatureNodeId,
+        #[serde(default)]
+        target_edges: Vec<TopoRef>,
+        spec: EdgeModifySpec,
+        #[serde(default = "default_solid_color")]
+        color: [u8; 4],
+        #[serde(default)]
+        depends_on: Vec<FeatureNodeId>,
+    },
 }
 
 fn default_lineweight_mm() -> f64 {
@@ -240,6 +302,10 @@ fn default_one() -> f64 {
 
 fn default_solid_color() -> [u8; 4] {
     [120, 148, 178, 255]
+}
+
+fn default_revolve_angle() -> f64 {
+    std::f64::consts::TAU
 }
 
 impl CommandPayload {
@@ -278,6 +344,11 @@ impl CommandPayload {
             Self::SetParameter { .. } => "set_parameter",
             Self::AddSketchFeature { .. } => "add_sketch_feature",
             Self::UpdateSketchFeature { .. } => "update_sketch_feature",
+            Self::AddExtrudeFeature { .. } => "add_extrude_feature",
+            Self::UpdateExtrudeFeature { .. } => "update_extrude_feature",
+            Self::AddRevolveFeature { .. } => "add_revolve_feature",
+            Self::AddBooleanFeature { .. } => "add_boolean_feature",
+            Self::AddEdgeModifyFeature { .. } => "add_edge_modify_feature",
         }
     }
 }

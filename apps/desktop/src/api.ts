@@ -2,16 +2,21 @@ import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
 import { listen as tauriListen } from '@tauri-apps/api/event';
 import { open as tauriDialogOpen, save as tauriDialogSave } from '@tauri-apps/plugin-dialog';
 import type {
+  BooleanKind,
   DisplayUnit,
+  EdgeModifySpec,
+  ExtrudeOp,
   PaperOrientation,
   PaperSize,
   PickHit,
   PrimitiveSpec,
   ProjectionAngle,
+  RevolveAxis,
   ServerState,
   SketchData,
   SketchSolveReport,
   SolverDemoResponse,
+  TopoRef,
 } from './types';
 
 function getInternalsInvoke():
@@ -711,6 +716,130 @@ export const draftenApi = {
         },
         source,
         'Update sketch',
+      ),
+    );
+  },
+
+  addExtrudeFeature(
+    opts: {
+      name: string;
+      sketch_node: string;
+      loop_index?: number;
+      depth_mm: number;
+      op?: ExtrudeOp;
+      target_solid?: string | null;
+      color?: [number, number, number, number];
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'add_extrude_feature',
+          name: opts.name,
+          sketch_node: opts.sketch_node,
+          loop_index: opts.loop_index ?? 0,
+          depth_mm: opts.depth_mm,
+          op: opts.op ?? 'pad',
+          target_solid: opts.target_solid ?? null,
+          color: opts.color ?? [88, 138, 206, 255],
+        },
+        source,
+        `Extrude ${opts.name}`,
+      ),
+    );
+  },
+
+  updateExtrudeFeature(id: string, depthMm: number, source = 'ui'): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'update_extrude_feature',
+          id,
+          depth_mm: depthMm,
+        },
+        source,
+        `Update extrude ${depthMm.toFixed(1)}mm`,
+      ),
+    );
+  },
+
+  addRevolveFeature(
+    opts: {
+      name: string;
+      sketch_node: string;
+      loop_index?: number;
+      axis?: RevolveAxis;
+      angle_rad?: number;
+      color?: [number, number, number, number];
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'add_revolve_feature',
+          name: opts.name,
+          sketch_node: opts.sketch_node,
+          loop_index: opts.loop_index ?? 0,
+          axis: opts.axis ?? { axis_type: 'sketch_y' },
+          angle_rad: opts.angle_rad ?? Math.PI * 2,
+          color: opts.color ?? [72, 152, 186, 255],
+        },
+        source,
+        `Revolve ${opts.name}`,
+      ),
+    );
+  },
+
+  addBooleanFeature(
+    opts: {
+      name: string;
+      kind: BooleanKind;
+      base_solid: string;
+      tool_solid: string;
+      color?: [number, number, number, number];
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'add_boolean_feature',
+          name: opts.name,
+          kind: opts.kind,
+          base_solid: opts.base_solid,
+          tool_solid: opts.tool_solid,
+          color: opts.color ?? [96, 146, 204, 255],
+        },
+        source,
+        `Boolean ${opts.kind}`,
+      ),
+    );
+  },
+
+  addEdgeModifyFeature(
+    opts: {
+      name: string;
+      target_solid: string;
+      target_edges?: TopoRef[];
+      spec: EdgeModifySpec;
+      color?: [number, number, number, number];
+    },
+    source = 'ui',
+  ): Promise<ServerState> {
+    return execEnvelope(
+      makeEnvelope(
+        {
+          cmd: 'add_edge_modify_feature',
+          name: opts.name,
+          target_solid: opts.target_solid,
+          target_edges: opts.target_edges ?? [],
+          spec: opts.spec,
+          color: opts.color ?? [98, 142, 198, 255],
+        },
+        source,
+        opts.name,
       ),
     );
   },

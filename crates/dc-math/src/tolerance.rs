@@ -19,6 +19,9 @@ pub const SKETCH_SOLVER_TOL: f64 = 1e-8;
 /// Degenerate area tolerance in square millimeters.
 pub const AREA_EPS_MM2: f64 = 1e-9;
 
+/// Plane classification epsilon for pure-Rust `f64` CSG polygon splitting (mm).
+pub const CSG_PLANE_EPS_MM: f64 = 1e-5;
+
 /// Default distance threshold (mm) before recentering the floating origin.
 pub const FLOATING_ORIGIN_RECENTER_MM: f64 = 1_000_000.0;
 
